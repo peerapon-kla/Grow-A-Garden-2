@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# frontend build
+frontend/dist/
+
+# production build
+dist/
+
+# game saves (ข้อมูลผู้เล่นจริงไม่ควร commit)
+backend/data/saves/*.json
+backend/data/saves/*.tmp
+backend/bin/
+
+# OS / editor
+.DS_Store
+*.log

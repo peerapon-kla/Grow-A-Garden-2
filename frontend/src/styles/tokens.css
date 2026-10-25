@@ -1,0 +1,172 @@
+/* Design tokens + reset พื้นฐานของทั้งเกม */
+
+:root {
+  --font-ui: 'Mali', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+
+  /* โทนเขียวสวน */
+  --green-950: #06210f;
+  --green-900: #0b3a1c;
+  --green-800: #14532d;
+  --green-700: #166534;
+  --green-600: #16a34a;
+  --green-500: #22c55e;
+  --green-400: #4ade80;
+  --green-300: #86efac;
+  --green-200: #bbf7d0;
+  --green-100: #dcfce7;
+
+  /* ของตกแต่ง */
+  --gold-400: #facc15;
+  --gold-300: #fde68a;
+  --gold-200: #fef3c7;
+  --amber-500: #f59e0b;
+  --sky-500: #0ea5e9;
+  --sky-300: #7dd3fc;
+  --rose-500: #f43f5e;
+  --danger: #dc2626;
+  --danger-soft: #fee2e2;
+
+  /* พื้นผิว */
+  --surface: #fffdf4;
+  --surface-2: #f7f9ec;
+  --surface-3: #eef3dd;
+  --ink: #14251a;
+  --ink-soft: #465a4b;
+  --muted: #7d8f80;
+  --line: #e3ead4;
+
+  /* ดิน */
+  --soil-xlight: #a9713c;
+  --soil-light: #8a5a2b;
+  --soil: #6b4423;
+  --soil-dark: #45290f;
+
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+
+  --shadow-xs: 0 1px 2px rgba(10, 35, 18, 0.08);
+  --shadow-sm: 0 2px 8px rgba(10, 35, 18, 0.1);
+  --shadow-md: 0 10px 24px rgba(10, 35, 18, 0.14);
+  --shadow-lg: 0 20px 44px rgba(6, 25, 12, 0.22);
+  --ring: 0 0 0 3px rgba(34, 197, 94, 0.35);
+
+  --header-h: 66px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  color: var(--ink);
+  background-color: #a8e063;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.45), transparent 42%),
+    radial-gradient(#84cc16 12%, transparent 12%),
+    radial-gradient(#84cc16 12%, transparent 12%);
+  background-size:
+    100% 100%,
+    28px 28px,
+    28px 28px;
+  background-position:
+    0 0,
+    0 0,
+    14px 14px;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+h1,
+h2,
+h3,
+h4,
+p {
+  margin: 0;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(20, 83, 45, 0.25);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(20, 83, 45, 0.4);
+  background-clip: content-box;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

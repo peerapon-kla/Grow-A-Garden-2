@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Grow A Garden 2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Mali:wght@400;600;700&display=swap');
+
+        body {
+            font-family: 'Mali', cursive;
+            background-color: #a3e635; /* สีหญ้าอ่อน */
+            background-image: radial-gradient(#84cc16 10%, transparent 10%), radial-gradient(#84cc16 10%, transparent 10%);
+            background-size: 20px 20px;
+            background-position: 0 0, 10px 10px;
+            user-select: none;
+        }
+
+        .plot {
+            background: radial-gradient(circle, #a16207, #713f12);
+            border: 4px solid #451a03;
+            border-radius: 12px;
+            position: relative;
+            cursor: pointer;
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        .plot:active {
+            transform: scale(0.95);
+        }
+
+        .plot.watered {
+            background: radial-gradient(circle, #713f12, #422006);
+            border-color: #291304;
+        }
+
+        .plot:hover::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background-color: rgba(255, 255, 255, 0.15);
+            border-radius: 8px;
+        }
+
+        .plant-emoji {
+            font-size: 2.5rem;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            animation: bounceIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        @keyframes bounceIn {
+            0% { transform: translate(-50%, -50%) scale(0); }
+            80% { transform: translate(-50%, -50%) scale(1.2); }
+            100% { transform: translate(-50%, -50%) scale(1); }
+        }
+
+        .tool-btn {
+            transition: all 0.2s;
+        }
+        .tool-btn.active {
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.8);
+            border-color: #fbbf24;
+            background-color: #fef3c7;
+        }
+
+        /* ซ่อน scrollbar สำหรับแถบร้านค้า */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        #toast-container {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .toast {
+            background-color: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 999px;
+            font-weight: 600;
+            animation: fadeinout 2.5s ease-in-out forwards;
+        }
+
+        @keyframes fadeinout {
+            0% { opacity: 0; transform: translateY(-20px); }
+            15% { opacity: 1; transform: translateY(0); }
+            85% { opacity: 1; transform: translateY(0); }
+            100% { opacity: 0; transform: translateY(-20px); }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col">
+
+    <!-- Toast Notifications -->
+    <div id="toast-container"></div>
+
+    <!-- Header -->
+    <header class="bg-green-800 text-white p-4 shadow-lg flex justify-between items-center z-10">
+        <div>
+            <h1 class="text-2xl font-bold text-yellow-300 drop-shadow-md">🌻 Grow A Garden 2</h1>
+            <p class="text-sm text-green-200">ปลูกผัก ดอกไม้ และไม้เลื้อยให้เต็มสวน!</p>
+        </div>
+        <div class="flex items-center gap-4 bg-green-900 px-4 py-2 rounded-full border-2 border-green-700">
+            <span class="text-xl">💰</span>
+            <span id="coin-display" class="text-2xl font-bold text-yellow-400">100</span>
+        </div>
+    </header>
+
+    <!-- Main Game Area -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        
+        <!-- Tools & Shop Sidebar (Left on Desktop, Bottom on Mobile) -->
+        <aside class="bg-white/90 backdrop-blur-sm lg:w-80 w-full h-1/3 lg:h-full flex flex-col border-r-4 border-green-800 z-10 order-2 lg:order-1">
+            
+            <!-- Core Tools -->
+            <div class="p-4 border-b-2 border-gray-200 bg-gray-50 flex justify-around">
+                <button class="tool-btn active flex flex-col items-center p-2 rounded-xl border-4 border-transparent bg-white shadow-sm w-20" onclick="selectTool('water')" id="tool-water">
+                    <span class="text-3xl">💧</span>
+                    <span class="text-xs font-bold text-blue-600 mt-1">รดน้ำ</span>
+                </button>
+                <button class="tool-btn flex flex-col items-center p-2 rounded-xl border-4 border-transparent bg-white shadow-sm w-20" onclick="selectTool('harvest')" id="tool-harvest">
+                    <span class="text-3xl">🧺</span>
+                    <span class="text-xs font-bold text-amber-600 mt-1">เก็บเกี่ยว</span>
+                </button>
+                <button class="tool-btn flex flex-col items-center p-2 rounded-xl border-4 border-transparent bg-white shadow-sm w-20" onclick="selectTool('clear')" id="tool-clear">
+                    <span class="text-3xl">⛏️</span>
+                    <span class="text-xs font-bold text-gray-600 mt-1">ขุดทิ้ง</span>
+                </button>
+            </div>
+
+            <!-- Seed Shop -->
+            <div class="flex-1 overflow-y-auto no-scrollbar p-2 flex flex-col gap-2">
+                <h2 class="text-center font-bold text-green-800 text-lg sticky top-0 bg-white/90 py-2 rounded shadow-sm">🛒 ร้านขายเมล็ดพันธุ์</h2>
+                
+                <div id="seed-shop-container" class="grid grid-cols-2 gap-2">
+                    <!-- Seeds will be injected here via JS -->
+                </div>
+            </div>
+        </aside>
+
+        <!-- Garden Grid (Right on Desktop, Top on Mobile) -->
+        <section class="flex-1 p-4 flex items-center justify-center relative overflow-hidden order-1 lg:order-2">
+            <!-- Garden Wrapper -->
+            <div class="bg-green-700/40 p-4 lg:p-6 rounded-3xl shadow-2xl border-8 border-green-800/50">
+                <div id="garden-grid" class="grid grid-cols-4 lg:grid-cols-5 gap-2 lg:gap-4">
+                    <!-- Plots will be injected here -->
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        // --- 1. Game Data & Configuration ---
+        let coins = 100;
+        let currentTool = 'water'; // 'water', 'harvest', 'clear', or seed ID
+
+        // ข้อมูลพืชทั้งหมดตามที่ผู้ใช้ให้มา
+        const plantsDB = {
+            // --- ผักสวนครัว (ใบ/สมุนไพร) ---
+            morning_glory: { id: 'morning_glory', name: 'ผักบุ้ง', type: 'veg', emoji: '🥬', buy: 10, sell: 20, time: 5 },
+            holy_basil: { id: 'holy_basil', name: 'กะเพรา', type: 'veg', emoji: '🌿', buy: 12, sell: 24, time: 6 },
+            sweet_basil: { id: 'sweet_basil', name: 'โหระพา', type: 'veg', emoji: '🌿', buy: 12, sell: 24, time: 6 },
+            coriander: { id: 'coriander', name: 'ผักชี', type: 'veg', emoji: '☘️', buy: 15, sell: 30, time: 7 },
+            spring_onion: { id: 'spring_onion', name: 'ต้นหอม', type: 'veg', emoji: '🧅', buy: 10, sell: 20, time: 5 },
+            cabbage: { id: 'cabbage', name: 'กะหล่ำปลี', type: 'veg', emoji: '🥬', buy: 20, sell: 40, time: 8 },
+            chinese_cabbage: { id: 'chinese_cabbage', name: 'ผักกาดขาว', type: 'veg', emoji: '🥬', buy: 20, sell: 40, time: 8 },
+            chinese_kale: { id: 'chinese_kale', name: 'คะน้า', type: 'veg', emoji: '🥦', buy: 25, sell: 50, time: 9 },
+            peppermint: { id: 'peppermint', name: 'สะระแหน่', type: 'veg', emoji: '🍃', buy: 15, sell: 30, time: 7 },
+            lemongrass: { id: 'lemongrass', name: 'ตะไคร้', type: 'veg', emoji: '🌾', buy: 20, sell: 45, time: 10 },
+
+            // --- ผักสวนครัว (ผล) ---
+            tomato: { id: 'tomato', name: 'มะเขือเทศ', type: 'veg', emoji: '🍅', buy: 25, sell: 55, time: 10 },
+            chili: { id: 'chili', name: 'พริก', type: 'veg', emoji: '🌶️', buy: 30, sell: 65, time: 12 },
+            cucumber: { id: 'cucumber', name: 'แตงกวา', type: 'veg', emoji: '🥒', buy: 25, sell: 50, time: 10 },
+            eggplant: { id: 'eggplant', name: 'มะเขือเปราะ', type: 'veg', emoji: '🍆', buy: 30, sell: 60, time: 11 },
+            pumpkin: { id: 'pumpkin', name: 'ฟักทอง', type: 'veg', emoji: '🎃', buy: 40, sell: 90, time: 15 },
+            corn: { id: 'corn', name: 'ข้าวโพด', type: 'veg', emoji: '🌽', buy: 35, sell: 75, time: 14 },
+            bell_pepper: { id: 'bell_pepper', name: 'พริกหยวก', type: 'veg', emoji: '🫑', buy: 30, sell: 65, time: 12 },
+
+            // --- ผักสวนครัว (หัว) ---
+            carrot: { id: 'carrot', name: 'แครอท', type: 'veg', emoji: '🥕', buy: 25, sell: 55, time: 9 },
+            radish: { id: 'radish', name: 'หัวไชเท้า', type: 'veg', emoji: '🍠', buy: 20, sell: 45, time: 8 },
+            potato: { id: 'potato', name: 'มันฝรั่ง', type: 'veg', emoji: '🥔', buy: 30, sell: 70, time: 12 },
+            onion: { id: 'onion', name: 'หอมใหญ่', type: 'veg', emoji: '🧅', buy: 25, sell: 55, time: 10 },
+            garlic: { id: 'garlic', name: 'กระเทียม', type: 'veg', emoji: '🧄', buy: 35, sell: 80, time: 13 },
+            ginger: { id: 'ginger', name: 'ขิง', type: 'veg', emoji: '🫚', buy: 40, sell: 90, time: 14 },
+            
+            // --- ไม้ดอก ---
+            sunflower: { id: 'sunflower', name: 'ทานตะวัน', type: 'flower', emoji: '🌻', buy: 50, sell: 120, time: 15 },
+            rose: { id: 'rose', name: 'กุหลาบ', type: 'flower', emoji: '🌹', buy: 60, sell: 150, time: 18 },
+            marigold: { id: 'marigold', name: 'ดาวเรือง', type: 'flower', emoji: '🏵️', buy: 45, sell: 100, time: 13 },
+            jasmine: { id: 'jasmine', name: 'มะลิ', type: 'flower', emoji: '💮', buy: 40, sell: 90, time: 12 },
+            tulip: { id: 'tulip', name: 'ทิวลิป', type: 'flower', emoji: '🌷', buy: 55, sell: 130, time: 16 },
+            lavender: { id: 'lavender', name: 'ลาเวนเดอร์', type: 'flower', emoji: '🪻', buy: 65, sell: 160, time: 17 },
+            hydrangea: { id: 'hydrangea', name: 'ไฮเดรนเยีย', type: 'flower', emoji: '🌸', buy: 70, sell: 175, time: 19 },
+            hibiscus: { id: 'hibiscus', name: 'ชบา', type: 'flower', emoji: '🌺', buy: 45, sell: 100, time: 14 },
+            orchid: { id: 'orchid', name: 'กล้วยไม้', type: 'flower', emoji: '🪷', buy: 80, sell: 200, time: 22 },
+            cosmos: { id: 'cosmos', name: 'คอสมอส', type: 'flower', emoji: '🌸', buy: 40, sell: 90, time: 12 },
+            lotus: { id: 'lotus', name: 'บัว', type: 'flower', emoji: '🪷', buy: 75, sell: 185, time: 20 },
+
+            // --- ไม้เลื้อย ---
+            grape: { id: 'grape', name: 'องุ่น', type: 'vine', emoji: '🍇', buy: 100, sell: 300, time: 25 },
+            ivy_gourd: { id: 'ivy_gourd', name: 'ตำลึง', type: 'vine', emoji: '🍃', buy: 30, sell: 70, time: 10 },
+            luffa: { id: 'luffa', name: 'บวบ', type: 'vine', emoji: '🥒', buy: 40, sell: 95, time: 14 },
+            bitter_gourd: { id: 'bitter_gourd', name: 'มะระ', type: 'vine', emoji: '🥒', buy: 45, sell: 110, time: 15 },
+            gourd: { id: 'gourd', name: 'น้ำเต้า', type: 'vine', emoji: '🍐', buy: 60, sell: 150, time: 18 },
+            passion_fruit: { id: 'passion_fruit', name: 'เสาวรส', type: 'vine', emoji: '🟡', buy: 80, sell: 210, time: 22 },
+            butterfly_pea: { id: 'butterfly_pea', name: 'อัญชัน', type: 'vine', emoji: '💙', buy: 35, sell: 85, time: 12 },
+            coral_vine: { id: 'coral_vine', name: 'พวงชมพู', type: 'vine', emoji: '🩷', buy: 55, sell: 135, time: 16 },
+            rangoon_creeper: { id: 'rangoon_creeper', name: 'เล็บมือนาง', type: 'vine', emoji: '🌺', buy: 65, sell: 165, time: 18 },
+            bougainvillea: { id: 'bougainvillea', name: 'เฟื่องฟ้า', type: 'vine', emoji: '🌸', buy: 50, sell: 125, time: 15 },
+            princess_vine: { id: 'princess_vine', name: 'ม่านบาหลี', type: 'vine', emoji: '🌿', buy: 70, sell: 180, time: 20 },
+        };
+
+        // Stages: 0 = Empty, 1 = Seed 🌰, 2 = Sprout 🌱, 3 = Mature [Emoji]
+        const gridSize = 20; // 4x5 grid
+        let garden = Array(gridSize).fill(null).map(() => ({
+            plantId: null,
+            stage: 0,
+            watered: false,
+            progress: 0 // นับเวลาที่ผ่านไป (วินาที)
+        }));
+
+        // --- 2. Initialization ---
+        function init() {
+            renderShop();
+            renderGarden();
+            updateCoinDisplay();
+            // Start Game Loop (Tick every 1 second)
+            setInterval(gameTick, 1000);
+        }
+
+        // --- 3. UI Rendering ---
+        function renderShop() {
+            const container = document.getElementById('seed-shop-container');
+            container.innerHTML = '';
+
+            Object.values(plantsDB).forEach(plant => {
+                const btn = document.createElement('button');
+                btn.className = `tool-btn bg-white border-4 border-gray-200 rounded-xl p-2 flex flex-col items-center justify-between text-center hover:bg-gray-50 shadow-sm`;
+                btn.id = `tool-${plant.id}`;
+                btn.onclick = () => selectTool(plant.id);
+                
+                // Color coding by type
+                let typeColor = plant.type === 'veg' ? 'text-green-600' : (plant.type === 'flower' ? 'text-pink-500' : 'text-purple-600');
+
+                btn.innerHTML = `
+                    <span class="text-3xl mb-1">${plant.emoji}</span>
+                    <span class="text-xs font-bold ${typeColor} leading-tight h-8 flex items-center justify-center">${plant.name}</span>
+                    <div class="mt-1 w-full flex justify-between px-1 text-[10px] bg-gray-100 rounded p-1">
+                        <span class="text-red-500 font-bold">-${plant.buy}</span>
+                        <span class="text-green-500 font-bold">+${plant.sell}</span>
+                    </div>
+                `;
+                container.appendChild(btn);
+            });
+        }
+
+        function renderGarden() {
+            const grid = document.getElementById('garden-grid');
+            grid.innerHTML = '';
+            
+            garden.forEach((plot, index) => {
+                const div = document.createElement('div');
+                // Responsive plot size
+                div.className = `plot w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 ${plot.watered ? 'watered' : ''}`;
+                div.onclick = () => interactPlot(index);
+
+                if (plot.plantId) {
+                    const plant = plantsDB[plot.plantId];
+                    const emojiSpan = document.createElement('span');
+                    emojiSpan.className = 'plant-emoji';
+                    
+                    if (plot.stage === 1) {
+                        emojiSpan.innerText = '🌰';
+                        emojiSpan.style.fontSize = '1.5rem';
+                    } else if (plot.stage === 2) {
+                        emojiSpan.innerText = '🌱';
+                        emojiSpan.style.fontSize = '2rem';
+                    } else if (plot.stage === 3) {
+                        emojiSpan.innerText = plant.emoji;
+                        // ถ้าเป็นไม้เลื้อย เพิ่มฉากหลังค้างไม้ให้
+                        if(plant.type === 'vine') {
+                            const trellis = document.createElement('span');
+                            trellis.innerText = '🪜';
+                            trellis.style.position = 'absolute';
+                            trellis.style.fontSize = '2.5rem';
+                            trellis.style.opacity = '0.5';
+                            trellis.style.top = '50%';
+                            trellis.style.left = '50%';
+                            trellis.style.transform = 'translate(-50%, -50%)';
+                            div.appendChild(trellis);
+                        }
+                    }
+                    div.appendChild(emojiSpan);
+
+                    // Progress bar for growing
+                    if (plot.stage > 0 && plot.stage < 3) {
+                        const barContainer = document.createElement('div');
+                        barContainer.className = 'absolute bottom-1 left-1 right-1 h-1.5 bg-gray-800 rounded overflow-hidden opacity-70';
+                        const bar = document.createElement('div');
+                        const totalTime = plant.time;
+                        const percentage = (plot.progress / totalTime) * 100;
+                        bar.className = 'h-full bg-blue-400';
+                        bar.style.width = `${percentage}%`;
+                        barContainer.appendChild(bar);
+                        div.appendChild(barContainer);
+                    }
+                }
+                grid.appendChild(div);
+            });
+        }
+
+        function updateCoinDisplay() {
+            document.getElementById('coin-display').innerText = coins;
+            // Highlight affordable items
+            Object.values(plantsDB).forEach(plant => {
+                const btn = document.getElementById(`tool-${plant.id}`);
+                if (btn) {
+                    if (coins < plant.buy) {
+                        btn.style.opacity = '0.5';
+                        btn.classList.add('grayscale');
+                    } else {
+                        btn.style.opacity = '1';
+                        btn.classList.remove('grayscale');
+                    }
+                }
+            });
+        }
+
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            toast.className = 'toast';
+            toast.innerText = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.remove();
+            }, 2500);
+        }
+
+        // --- 4. Interactions ---
+        function selectTool(toolId) {
+            // Remove active class from all
+            document.querySelectorAll('.tool-btn').forEach(btn => {
+                btn.classList.remove('active');
+                btn.style.borderColor = 'transparent';
+                btn.style.backgroundColor = 'white';
+            });
+
+            currentTool = toolId;
+            const btn = document.getElementById(`tool-${toolId}`);
+            if (btn) {
+                btn.classList.add('active');
+            }
+        }
+
+        function interactPlot(index) {
+            const plot = garden[index];
+
+            if (currentTool === 'water') {
+                if (!plot.watered) {
+                    plot.watered = true;
+                    // Sound effect placeholder or small particle effect could go here
+                    renderGarden();
+                }
+            } 
+            else if (currentTool === 'harvest') {
+                if (plot.plantId && plot.stage === 3) {
+                    const plant = plantsDB[plot.plantId];
+                    coins += plant.sell;
+                    showToast(`เก็บเกี่ยว ${plant.name} +${plant.sell} 💰`);
+                    
+                    // Reset plot
+                    garden[index] = { plantId: null, stage: 0, watered: false, progress: 0 };
+                    
+                    updateCoinDisplay();
+                    renderGarden();
+                } else if (plot.plantId && plot.stage < 3) {
+                    showToast("พืชยังโตไม่เต็มที่นะ!");
+                }
+            }
+            else if (currentTool === 'clear') {
+                if (plot.plantId) {
+                    garden[index] = { plantId: null, stage: 0, watered: false, progress: 0 };
+                    showToast("ขุดพืชทิ้งแล้ว");
+                    renderGarden();
+                }
+            }
+            else {
+                // Tool is a seed (Planting)
+                const plantId = currentTool;
+                const plantInfo = plantsDB[plantId];
+
+                if (!plantInfo) return; // Unknown tool
+
+                if (plot.plantId !== null) {
+                    showToast("มีพืชปลูกอยู่แล้วนะ!");
+                    return;
+                }
+
+                if (coins >= plantInfo.buy) {
+                    coins -= plantInfo.buy;
+                    updateCoinDisplay();
+                    
+                    garden[index] = {
+                        plantId: plantId,
+                        stage: 1, // Seed stage
+                        watered: plot.watered, // Keep current water state
+                        progress: 0
+                    };
+                    renderGarden();
+                } else {
+                    showToast("เหรียญไม่พอซื้อเมล็ดพันธุ์นี้!");
+                }
+            }
+        }
+
+        // --- 5. Game Logic (Time progression) ---
+        function gameTick() {
+            let needsRender = false;
+
+            for (let i = 0; i < garden.length; i++) {
+                const plot = garden[i];
+                if (plot.plantId && plot.stage < 3 && plot.watered) {
+                    plot.progress += 1;
+                    needsRender = true; // Update progress bar
+                    
+                    const plant = plantsDB[plot.plantId];
+                    const totalTime = plant.time;
+                    const stageThreshold = totalTime / 2;
+
+                    // เติบโตเป็นต้นกล้า (ครึ่งทาง)
+                    if (plot.progress >= stageThreshold && plot.stage === 1) {
+                        plot.stage = 2;
+                        // ใช้น้ำหมดไป 1 รอบ ต้องรดใหม่
+                        plot.watered = false; 
+                        needsRender = true;
+                    }
+                    // เติบโตเต็มที่
+                    else if (plot.progress >= totalTime && plot.stage === 2) {
+                        plot.stage = 3;
+                        plot.watered = false; // ต้นโตเต็มที่แล้วดินจะแห้ง
+                        needsRender = true;
+                    }
+                }
+            }
+
+            if (needsRender) {
+                renderGarden();
+            }
+        }
+
+        // Start everything on load
+        window.onload = init;
+    </script>
+</body>
+</html>

@@ -1,0 +1,506 @@
+/* องค์ประกอบ UI ที่ใช้ร่วมกันหลายคอมโพเนนต์ */
+
+/* ---------- ปุ่ม ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.88rem;
+  line-height: 1.2;
+  transition:
+    transform 0.12s ease,
+    box-shadow 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn:disabled {
+  opacity: 0.42;
+  filter: grayscale(0.4);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #34d058, #16a34a);
+  border-color: #15803d;
+  color: #fff;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.18);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  border-color: #d97706;
+  color: #422006;
+}
+
+.btn-sky {
+  background: linear-gradient(180deg, #7dd3fc, #0ea5e9);
+  border-color: #0284c7;
+  color: #082f49;
+}
+
+.btn-danger {
+  background: var(--danger-soft);
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-soft);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.btn-sm {
+  padding: 5px 9px;
+  font-size: 0.76rem;
+  border-radius: 9px;
+  border-width: 1.5px;
+}
+
+.btn-xs {
+  padding: 3px 7px;
+  font-size: 0.7rem;
+  border-radius: 7px;
+  border-width: 1.5px;
+}
+
+.btn-block {
+  width: 100%;
+}
+
+/* ---------- หัวข้อ ---------- */
+
+.section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--green-800);
+}
+
+.section-hint {
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* ---------- ชิปตัวกรอง ---------- */
+
+.chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.chip-row::-webkit-scrollbar {
+  display: none;
+}
+
+.chip {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.chip:hover {
+  border-color: var(--green-300);
+}
+
+.chip.active {
+  background: var(--green-700);
+  border-color: var(--green-800);
+  color: #fff;
+}
+
+/* ---------- ป้าย ---------- */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.4;
+  background: var(--surface-3);
+  color: var(--ink-soft);
+}
+
+.badge-gold {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.badge-green {
+  background: var(--green-100);
+  color: var(--green-700);
+}
+
+.badge-sky {
+  background: #e0f2fe;
+  color: #075985;
+}
+
+.badge-rose {
+  background: #ffe4e6;
+  color: #9f1239;
+}
+
+.badge-violet {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+/* ---------- แถบความคืบหน้า ---------- */
+
+.progress {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(20, 37, 26, 0.12);
+  overflow: hidden;
+}
+
+.progress > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #38bdf8, #0ea5e9);
+  transition: width 0.9s linear;
+}
+
+.progress.green > i {
+  background: linear-gradient(90deg, #4ade80, #16a34a);
+}
+
+.progress.gold > i {
+  background: linear-gradient(90deg, #fde047, #f59e0b);
+}
+
+.progress.rose > i {
+  background: linear-gradient(90deg, #fb7185, #e11d48);
+}
+
+.progress.thin {
+  height: 5px;
+}
+
+/* ---------- การ์ดแบบรายการ ---------- */
+
+.list-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid var(--line);
+  box-shadow: var(--shadow-xs);
+}
+
+.list-emoji {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  font-size: 1.45rem;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1.5px solid var(--line);
+}
+
+.list-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.list-title {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.list-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* ---------- ราคา ---------- */
+
+.price {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.price .buy {
+  color: #dc2626;
+}
+
+.price .sell {
+  color: #15803d;
+}
+
+/* ---------- Empty state ---------- */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 28px 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.empty-state .empty-icon {
+  font-size: 2.2rem;
+  opacity: 0.65;
+}
+
+/* ---------- Toast ---------- */
+
+.toast-stack {
+  position: fixed;
+  top: calc(var(--header-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(92vw, 460px);
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 9px 16px 9px 12px;
+  border-radius: 999px;
+  background: rgba(9, 32, 18, 0.92);
+  color: #f0fdf4;
+  font-size: 0.84rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(6px);
+  animation: toast-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.4);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.toast-emoji {
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.toast-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.toast.success {
+  border-color: rgba(74, 222, 128, 0.55);
+}
+
+.toast.error {
+  background: rgba(69, 10, 10, 0.94);
+  border-color: rgba(248, 113, 113, 0.6);
+}
+
+.toast.level {
+  background: linear-gradient(120deg, rgba(120, 53, 15, 0.96), rgba(9, 32, 18, 0.96));
+  border-color: rgba(253, 224, 71, 0.7);
+  color: #fef9c3;
+}
+
+.toast.reward {
+  background: linear-gradient(120deg, rgba(20, 83, 45, 0.96), rgba(22, 101, 52, 0.96));
+  border-color: rgba(253, 224, 71, 0.55);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ---------- Modal ---------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(6, 25, 12, 0.55);
+  backdrop-filter: blur(4px);
+  animation: fade-in 0.18s ease;
+}
+
+.modal {
+  width: min(560px, 100%);
+  max-height: min(84vh, 720px);
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 3px solid #fff;
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: modal-in 0.24s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: linear-gradient(160deg, var(--green-700), var(--green-800));
+  color: #f0fdf4;
+}
+
+.modal-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--gold-300);
+}
+
+.modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  line-height: 1.65;
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.modal-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ---------- misc ---------- */
+
+.hint-box {
+  display: flex;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: #fefce8;
+  border: 1.5px dashed #fde68a;
+  color: #713f12;
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

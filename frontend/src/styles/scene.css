@@ -1,0 +1,29 @@
+/* Shell สำหรับโหมด 3D: canvas เต็มจอ + overlay UI ที่ยังคลิกได้ */
+
+.scene-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.scene-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+/* ---------- Top bar overlay ---------- */
+
+.top-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.top-layer .topbar {
+  pointer-events: auto;
+}
