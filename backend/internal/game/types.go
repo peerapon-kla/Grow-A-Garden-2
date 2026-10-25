@@ -13,6 +13,9 @@ const (
 
 	GoldenChance = 0.055 // โอกาสกลายพันธุ์ทองคำ
 	GiantChance  = 0.035 // โอกาสกลายพันธุ์ยักษ์
+
+	// รุ่นโครงสร้างของไฟล์ save — เพิ่มเลขเมื่อรูปแบบข้อมูลต้องการ migration
+	CurrentSchemaVersion = 1
 )
 
 // ค่าคงที่ของระบบอุปกรณ์และผังสวน
@@ -127,21 +130,23 @@ type Stats struct {
 
 // Player คือข้อมูลเกมทั้งหมดของผู้เล่นหนึ่งคน (ถูกบันทึกลงดิสก์)
 type Player struct {
-	ID        string             `json:"id"`
-	CreatedAt int64              `json:"createdAt"`
-	UpdatedAt int64              `json:"updatedAt"`
-	Coins     int                `json:"coins"`
-	Level     int                `json:"level"`
-	XP        int                `json:"xp"`
-	AutoSell  bool               `json:"autoSell"`
-	Plots     []Plot             `json:"plots"`
-	Inventory map[string]int     `json:"inventory"` // plantId -> จำนวนหน่วย
-	Orders    []Order            `json:"orders"`
-	Quests    []Quest            `json:"quests"`
-	Upgrades  map[string]int     `json:"upgrades"` // upgradeId -> level
-	Market    map[string]float64 `json:"market"`   // plantId -> ตัวคูณราคา
-	Stats     Stats              `json:"stats"`
-	Seq       int64              `json:"seq"` // ตัวนับสำหรับสร้าง id
+	ID        string `json:"id"`
+	CreatedAt int64  `json:"createdAt"`
+	UpdatedAt int64  `json:"updatedAt"`
+	// รุ่น schema ของ save นี้ (0 หมายถึง save ยุคแรกที่ยังไม่มีเลข — normalize จะเติมให้)
+	SchemaVersion int                `json:"schemaVersion"`
+	Coins         int                `json:"coins"`
+	Level         int                `json:"level"`
+	XP            int                `json:"xp"`
+	AutoSell      bool               `json:"autoSell"`
+	Plots         []Plot             `json:"plots"`
+	Inventory     map[string]int     `json:"inventory"` // plantId -> จำนวนหน่วย
+	Orders        []Order            `json:"orders"`
+	Quests        []Quest            `json:"quests"`
+	Upgrades      map[string]int     `json:"upgrades"` // upgradeId -> level
+	Market        map[string]float64 `json:"market"`   // plantId -> ตัวคูณราคา
+	Stats         Stats              `json:"stats"`
+	Seq           int64              `json:"seq"` // ตัวนับสำหรับสร้าง id
 
 	Equipment      map[string]bool `json:"equipment"`      // equipmentId -> ครอบครองแล้ว
 	SprinklerStock int             `json:"sprinklerStock"` // สปริงเกอร์ที่ยังไม่วาง

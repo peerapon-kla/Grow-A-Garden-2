@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"growagarden/internal/game"
 )
@@ -31,7 +32,9 @@ func (s *Store) Dir() string {
 	return s.dir
 }
 
-// LoadAll โหลดผู้เล่นทุกคนจากดิสก์ ไฟล์ที่เสียจะถูกข้ามและรายงานผ่าน error ที่ส่งคืน
+// LoadAll โหลดผู้เล่นทุกคนจากดิสก์ ไฟล์ที่เสียจะถูก "ย้ายกัก" (quarantine)
+// เข้าชื่อ <ชื่อเดิม>.corrupt-<unix> เพื่อไม่ให้เสียต้นฉบับและไม่ถูกเขียนทับ
+// พร้อมรายงานผ่าน error ที่ส่งคืน
 func (s *Store) LoadAll() ([]*game.Player, error) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
@@ -51,12 +54,19 @@ func (s *Store) LoadAll() ([]*game.Player, error) {
 			continue
 		}
 		var player game.Player
+		reason := ""
 		if err := json.Unmarshal(raw, &player); err != nil {
-			problems = append(problems, entry.Name()+": JSON ไม่ถูกต้อง")
-			continue
+			reason = "JSON ไม่ถูกต้อง"
+		} else if player.ID == "" {
+			reason = "ไม่มี player id"
 		}
-		if player.ID == "" {
-			problems = append(problems, entry.Name()+": ไม่มี player id")
+		if reason != "" {
+			if moved, qErr := s.quarantine(entry.Name()); qErr != nil {
+				problems = append(problems, entry.Name()+": "+reason+" (ย้ายไฟล์เสียไม่ได้: "+qErr.Error()+")")
+				continue
+			} else {
+				problems = append(problems, entry.Name()+": "+reason+" — ย้ายไปเก็บที่ "+moved)
+			}
 			continue
 		}
 		players = append(players, &player)
@@ -65,6 +75,16 @@ func (s *Store) LoadAll() ([]*game.Player, error) {
 		return players, fmt.Errorf("ข้ามไฟล์ save ที่เสีย %d ไฟล์: %s", len(problems), strings.Join(problems, ", "))
 	}
 	return players, nil
+}
+
+// quarantine เปลี่ยนชื่อไฟล์ที่อ่านไม่ได้เป็น <ชื่อเดิม>.corrupt-<unix>
+// ใช้ os.Rename เท่านั้น — ตัวเนื้อไฟล์เสียถูกคงไว้ครบเพื่อให้กู้คืนได้ภายหลัง
+func (s *Store) quarantine(name string) (string, error) {
+	newName := fmt.Sprintf("%s.corrupt-%d", name, time.Now().Unix())
+	if err := os.Rename(filepath.Join(s.dir, name), filepath.Join(s.dir, newName)); err != nil {
+		return "", err
+	}
+	return newName, nil
 }
 
 // Save เขียน state ของผู้เล่นลงไฟล์แบบ atomic (temp + rename)
@@ -76,7 +96,9 @@ func (s *Store) Save(p *game.Player) error {
 	return s.SaveRaw(p.ID, raw)
 }
 
-// SaveRaw เขียนข้อมูล JSON ที่ marshal ไว้แล้วลงไฟล์แบบ atomic
+// SaveRaw เขียนข้อมูล JSON ที่ marshal ไว้แล้วลงไฟล์แบบ atomic (temp → sync → rename)
+// ก่อนเขียนจะเก็บรุ่นเดิมไว้เป็น <id>.json.bak ด้วยวิธีเดียวกัน เพื่อให้กู้คืนได้
+// ถ้าการเขียนล่าสุดเสียหาย
 func (s *Store) SaveRaw(id string, raw []byte) error {
 	if !validID(id) {
 		return fmt.Errorf("player id ไม่ถูกต้อง: %q", id)
@@ -88,14 +110,38 @@ func (s *Store) SaveRaw(id string, raw []byte) error {
 	}
 
 	final := filepath.Join(s.dir, id+".json")
-	tmp, err := os.CreateTemp(s.dir, id+".*.tmp")
+
+	// สำรองรุ่นก่อนหน้าเป็น .bak (atomic เช่นกัน — temp → rename)
+	if old, err := os.ReadFile(final); err == nil {
+		if err := s.atomicWrite(final+".bak", old); err != nil {
+			return fmt.Errorf("สำรองไฟล์ save ก่อนหน้าไม่สำเร็จ: %w", err)
+		}
+	}
+
+	if err := s.atomicWrite(final, pretty); err != nil {
+		return err
+	}
+
+	// fsync directory หลัง rename เพื่อให้เนื้อไฟล์และรายชื่อไฟล์จริงบนดิสก์ (best effort —
+	// บาง OS/ระบบไฟล์ไม่รองรับ จะข้ามไปโดยไม่ fail การบันทึก)
+	if d, err := os.Open(s.dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
+}
+
+// atomicWrite เขียนข้อมูลลงไฟล์แบบ atomic: สร้าง temp ไฟล์ในโฟลเดอร์เดียวกัน,
+// flush ลงดิสก์ แล้ว rename ให้เห็นไฟล์ใหม่ครั้งเดียวทั้งไฟล์
+func (s *Store) atomicWrite(target string, data []byte) error {
+	tmp, err := os.CreateTemp(s.dir, filepath.Base(target)+".*.tmp")
 	if err != nil {
 		return err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName) // ถ้า rename สำเร็จไฟล์นี้จะหายไปแล้ว
 
-	if _, err := tmp.Write(pretty); err != nil {
+	if _, err := tmp.Write(data); err != nil {
 		tmp.Close()
 		return err
 	}
@@ -106,7 +152,7 @@ func (s *Store) SaveRaw(id string, raw []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, final)
+	return os.Rename(tmpName, target)
 }
 
 func indentJSON(raw []byte) ([]byte, error) {

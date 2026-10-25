@@ -110,7 +110,11 @@ func (e *Engine) Tick() {
 	defer e.mu.Unlock()
 	now := e.now()
 	for _, p := range e.players {
-		e.advance(p, MaxTickStep)
+		// mark dirty เฉพาะเมื่อ advance รายงานว่า state เปลี่ยนจริง
+		// (แปลงโต / ข้ามเฟส / กลายพันธุ์ / ตลาดแกว่ง / ออเดอร์หมดอายุ) — ไม่ mark แบบไม่มีเงื่อนไข
+		if e.advance(p, MaxTickStep) {
+			e.dirty[p.ID] = true
+		}
 		p.UpdatedAt = now.Unix()
 	}
 }
@@ -157,6 +161,7 @@ func (e *Engine) catchUp(p *Player) {
 		elapsed = maxOffline
 	}
 	// เดินทีละ 1 วินาที เพื่อให้การรีเซ็ตน้ำและการข้ามเฟสทำงานถูกต้อง
+	// (ตัวคืนค่าของ advance ไม่ต้องใช้ — เวลาเปิดเครื่อง New() mark dirty ผู้เล่นทุกคนเป็นที่แล้ว)
 	for i := int64(0); i < elapsed; i += int64(MaxTickStep) {
 		e.advance(p, MaxTickStep)
 	}
@@ -164,7 +169,20 @@ func (e *Engine) catchUp(p *Player) {
 }
 
 // advance เดินเวลา dt วินาที: สปริงเกอร์รดน้ำ, การเติบโต, ตลาด, ออเดอร์
-func (e *Engine) advance(p *Player, dt float64) {
+// คืน true ถ้า state ของผู้เล่นเปลี่ยนจริง (ใช้ตัดสินว่าต้อง mark dirty เพื่อบันทึกหรือไม่)
+func (e *Engine) advance(p *Player, dt float64) bool {
+	// เก็บสถานะก่อนเดินเวลาไว้เทียบ — Plot/Order/Stats เทียบด้วย == ได้เพราะไม่มี
+	// field ชนิด pointer/slice/map
+	beforePlots := make([]Plot, len(p.Plots))
+	copy(beforePlots, p.Plots)
+	beforeOrders := make([]Order, len(p.Orders))
+	copy(beforeOrders, p.Orders)
+	beforeMarket := make(map[string]float64, len(p.Market))
+	for k, v := range p.Market {
+		beforeMarket[k] = v
+	}
+	beforeStats := p.Stats
+
 	speed := p.GrowthSpeed()
 
 	// สปริงเกอร์รดน้ำอัตโนมัติก่อนคำนวณการเติบโต
@@ -201,6 +219,41 @@ func (e *Engine) advance(p *Player, dt float64) {
 
 	advanceMarket(p, dt)
 	advanceOrders(p, e.now().Unix())
+
+	return p.stateChanged(beforePlots, beforeOrders, beforeMarket, beforeStats)
+}
+
+// stateChanged เทียบสถานะก่อน–หลังการเดินเวลา คืน true ถ้ามีอะไรเปลี่ยนจริง
+// (ครอบคลุม: progress/stage/watered/mutation ของแปลง, ค่าตลาด, ออเดอร์, สถิติ)
+func (p *Player) stateChanged(beforePlots []Plot, beforeOrders []Order, beforeMarket map[string]float64, beforeStats Stats) bool {
+	if p.Stats != beforeStats {
+		return true
+	}
+	if len(beforePlots) != len(p.Plots) {
+		return true
+	}
+	for i := range p.Plots {
+		if p.Plots[i] != beforePlots[i] {
+			return true
+		}
+	}
+	if len(beforeOrders) != len(p.Orders) {
+		return true
+	}
+	for i := range p.Orders {
+		if p.Orders[i] != beforeOrders[i] {
+			return true
+		}
+	}
+	if len(beforeMarket) != len(p.Market) {
+		return true
+	}
+	for k, v := range p.Market {
+		if bv, ok := beforeMarket[k]; !ok || bv != v {
+			return true
+		}
+	}
+	return false
 }
 
 // sprinklerWater ให้สปริงเกอร์ที่วางไว้รดน้ำแปลงที่อยู่ในรัศมีโดยอัตโนมัติ
@@ -367,14 +420,15 @@ func copyIntMap(src map[string]int) map[string]int {
 // newPlayer สร้างผู้เล่นใหม่พร้อมแปลงเริ่มต้น ภารกิจ และออเดอร์แรก
 func newPlayer(id string, now time.Time) *Player {
 	p := &Player{
-		ID:        id,
-		CreatedAt: now.Unix(),
-		UpdatedAt: now.Unix(),
-		Coins:     StartCoins,
-		Level:     1,
-		XP:        0,
-		AutoSell:  false,
-		Inventory: map[string]int{},
+		ID:            id,
+		CreatedAt:     now.Unix(),
+		UpdatedAt:     now.Unix(),
+		SchemaVersion: CurrentSchemaVersion,
+		Coins:         StartCoins,
+		Level:         1,
+		XP:            0,
+		AutoSell:      false,
+		Inventory:     map[string]int{},
 		Upgrades: map[string]int{
 			"fertilizer":     0,
 			"market_license": 0,
@@ -405,6 +459,7 @@ func newPlayer(id string, now time.Time) *Player {
 
 // normalize ปรับข้อมูลที่โหลดจากดิสก์ให้ครบถ้วน (รองรับ save รุ่นเก่า)
 func normalize(p *Player) {
+	migrate(p)
 	if p.Inventory == nil {
 		p.Inventory = map[string]int{}
 	}
@@ -501,4 +556,19 @@ func normalizeEquipment(p *Player) {
 		p.SprinklerStock = SprinklerMax - len(placed)
 	}
 	p.Sprinklers = placed
+}
+
+// migrate ปรับ save รุ่นเก่าให้ตรงกับรุ่น schema ปัจจุบัน
+// (เตรียมโครงไว้ล่วงหน้า — ขณะนี้ normalize() เติม field ที่หายทั้งหมดแล้ว
+// จึงยังไม่มี migration จริง; เมื่อเพิ่มรุ่น schema ที่ต้องย้ายข้อมูลจริง
+// ให้เพิ่ม case ที่ต่ำกว่าปัจจุบันแทนการให้หลุดผ่าน switch)
+func migrate(p *Player) {
+	switch p.SchemaVersion {
+	case CurrentSchemaVersion:
+		return
+	case 0:
+		// save ยุคแรกที่ไม่มี schemaVersion — เผื่อ migration อนาคต
+	}
+	// ค่าที่ไม่รู้จักหรือยุคแรกถือว่าใช้โครงปัจจุบัน (normalize ตรวจซ้ำอีกชั้น)
+	p.SchemaVersion = CurrentSchemaVersion
 }

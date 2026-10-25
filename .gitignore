@@ -10,6 +10,8 @@ dist/
 # game saves (ข้อมูลผู้เล่นจริงไม่ควร commit)
 backend/data/saves/*.json
 backend/data/saves/*.tmp
+backend/data/saves/*.bak
+backend/data/saves/*.corrupt-*
 backend/bin/
 
 # OS / editor

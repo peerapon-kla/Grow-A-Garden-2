@@ -107,6 +107,9 @@ func TestPlantGrowAndHarvest(t *testing.T) {
 		t.Fatalf("stage = %d, ต้องการ %d (โตเต็มที่)", p.Plots[0].Stage, StageMature)
 	}
 
+	// กลายพันธุ์ถูกสุ่มตอนโตเต็มที่ (ยักษ์ให้ผลผลิต ×2) — กำหนดค่าให้เทสต์ deterministic
+	p.Plots[0].Mutation = MutationNone
+
 	// เก็บเกี่ยว → เข้าโกดัง (autoSell ปิดเป็นค่าเริ่มต้น)
 	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
 	if p.Plots[0].PlantID != "" {
@@ -738,5 +741,70 @@ func TestNormalizeReclaimsInvalidSprinklers(t *testing.T) {
 	}
 	if len(p.Sprinklers) > SprinklerMax {
 		t.Fatalf("จำนวนที่วางต้องไม่เกิน %d (ได้ %d)", SprinklerMax, len(p.Sprinklers))
+	}
+}
+
+// TestTickMarksDirty ตรวจว่า Tick ที่พืชกำลังโต mark dirty เพื่อให้บันทึกความคืบหน้า
+// (ก่อนหน้านี้ Flush หลัง Tick ว่างเปล่า ทำให้การโต/ตลาด/ออเดอร์ที่เกิดจาก game loop
+// ไม่เคยถูกเขียนลงดิสก์ถ้าผู้เล่นไม่ทำ action)
+func TestTickMarksDirty(t *testing.T) {
+	e, p := newTestEngine()
+	buyWateringCan(t, e, p)
+
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	e.Do(p.ID, Action{Type: "water", Plot: 0})
+
+	// ล้างธง dirty ที่เกิดจาก action จนหมดก่อน — เหลือแต่ผลของ Tick เท่านั้น
+	e.Flush() // เรียกครั้งแรกเพื่อเคลียร์ผลจาก action
+	if out := e.Flush(); len(out) != 0 {
+		t.Fatalf("ก่อน Tick ต้องไม่มีข้อมูลค้าง (ได้ %d)", len(out))
+	}
+
+	e.Tick()
+
+	out := e.Flush()
+	raw, ok := out[p.ID]
+	if !ok {
+		t.Fatalf("Tick ที่พืชกำลังโตต้อง mark dirty เพื่อให้ autosave เขียนลงดิสก์")
+	}
+
+	var saved Player
+	if err := json.Unmarshal(raw, &saved); err != nil {
+		t.Fatalf("ข้อมูลที่ Flush ต้องเป็น JSON ที่ถูกต้อง: %v", err)
+	}
+	if saved.Plots[0].Progress <= 0 {
+		t.Fatalf("ข้อมูลที่บันทึกต้องมีความคืบหน้าการเติบโต (progress = %v)", saved.Plots[0].Progress)
+	}
+}
+
+func TestSchemaVersionSet(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+
+	// ผู้เล่นใหม่ต้องมีรุ่น schema ตั้งแต่เริ่ม
+	p := newPlayer(testPlayerID, now)
+	if p.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("ผู้เล่นใหม่ต้องมี schemaVersion = %d ได้ %d", CurrentSchemaVersion, p.SchemaVersion)
+	}
+
+	// save ยุคแรก (ไม่มี schemaVersion) ผ่าน normalize แล้วต้องเป็นรุ่นปัจจุบัน
+	legacy := newPlayer(testPlayerID, now)
+	legacy.SchemaVersion = 0
+	normalize(legacy)
+	if legacy.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("save เก่าหลัง normalize ต้องได้ schemaVersion = %d ได้ %d", CurrentSchemaVersion, legacy.SchemaVersion)
+	}
+
+	// save เก่าจากไฟล์ JSON จริงที่ไม่มี field schemaVersion ก็ต้อง normalize ได้
+	raw := []byte(`{"id": "` + testPlayerID + `", "coins": 222, "seq": 4}`)
+	var decoded Player
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("save เก่าต้องอ่านได้: %v", err)
+	}
+	normalize(&decoded)
+	if decoded.SchemaVersion != CurrentSchemaVersion {
+		t.Fatalf("save จาก JSON ที่ไม่มี schemaVersion ต้องถูกเติมเป็น %d ได้ %d", CurrentSchemaVersion, decoded.SchemaVersion)
+	}
+	if decoded.Coins != 222 {
+		t.Fatalf("ข้อมูลเดิมต้องคงอยู่ (coins = %d)", decoded.Coins)
 	}
 }
