@@ -5,19 +5,16 @@ import * as THREE from 'three'
 import type { AABB } from './collision'
 import {
   FENCE,
+  farmPlotCenter,
   GATE,
   MARKET_STALLS,
-  PLOT_COLS,
-  PLOT_ORIGIN_X,
-  PLOT_ORIGIN_Z,
-  PLOT_ROWS,
-  PLOT_SPACING,
   PLAZA,
   plazaDistance,
-  plotPosition,
+  resolveFarmLayout,
   stallCollider,
   type StallSpec,
 } from './layout'
+import type { FarmLayout } from '../types'
 
 export interface World {
   group: THREE.Group
@@ -128,7 +125,16 @@ function addMesh(
   return object
 }
 
-export function createWorld(scene: THREE.Scene): World {
+export function createWorld(scene: THREE.Scene, layoutInput?: FarmLayout | null): World {
+  // ผังแปลงจริงจาก backend (ค่าสำรอง 6×5 ถ้ายังไม่มา)
+  const layout = resolveFarmLayout(layoutInput)
+  const plotCols = layout.cols
+  const plotRows = layout.rows
+  const plotSpacing = layout.spacing
+  const originX = layout.originX
+  const originZ = layout.originZ
+  const furrowPosition = (index: number) => farmPlotCenter(index, layout)
+
   const group = new THREE.Group()
   group.name = 'world'
   scene.add(group)
@@ -295,13 +301,13 @@ export function createWorld(scene: THREE.Scene): World {
     receive: true,
   })
 
-  // แปลงดินกลางสวน (Phase 3 จะวางแปลงผักทับ)
+  // แปลงดินกลางสวน (แปลงผัก 3D จาก crops.ts วางทับ)
   addMesh(group, planeGeometry, materials.soil, {
-    x: PLOT_ORIGIN_X,
+    x: originX,
     y: 0.02,
-    z: PLOT_ORIGIN_Z,
-    sx: PLOT_COLS * PLOT_SPACING + 0.4,
-    sy: PLOT_ROWS * PLOT_SPACING + 0.4,
+    z: originZ,
+    sx: plotCols * plotSpacing + 0.4,
+    sy: plotRows * plotSpacing + 0.4,
     sz: 1,
     rx: -Math.PI / 2,
     cast: false,
@@ -309,41 +315,41 @@ export function createWorld(scene: THREE.Scene): World {
   })
 
   // ร่องดินอ่อน ๆ ตามแถวแปลง
-  for (let row = 0; row < PLOT_ROWS; row += 1) {
-    const position = plotPosition(row * PLOT_COLS)
+  for (let row = 0; row < plotRows; row += 1) {
+    const position = furrowPosition(row * plotCols)
     addMesh(group, boxGeometry, materials.soilDark, {
-      x: PLOT_ORIGIN_X,
+      x: originX,
       y: 0.028,
       z: position.z,
-      sx: PLOT_COLS * PLOT_SPACING - 0.3,
+      sx: plotCols * plotSpacing - 0.3,
       sy: 0.012,
       sz: 0.1,
       cast: false,
       receive: true,
     })
   }
-  // ร่องดินตามคอลัมน์ ช่วยให้เห็นโครงแปลงก่อนPhase 3
-  for (let col = 0; col < PLOT_COLS; col += 1) {
-    const position = plotPosition(col)
+  // ร่องดินตามคอลัมน์ ช่วยแบ่งสายตาแปลงแต่ละช่อง
+  for (let col = 0; col < plotCols; col += 1) {
+    const position = furrowPosition(col)
     addMesh(group, boxGeometry, materials.soilDark, {
       x: position.x,
       y: 0.027,
-      z: PLOT_ORIGIN_Z,
+      z: originZ,
       sx: 0.08,
       sy: 0.01,
-      sz: PLOT_ROWS * PLOT_SPACING - 0.3,
+      sz: plotRows * plotSpacing - 0.3,
       cast: false,
       receive: true,
     })
   }
 
   // กรอบไม้เตี้ยรอบแปลงดิน
-  const bedHalfWidth = (PLOT_COLS * PLOT_SPACING) / 2 + 0.1
-  const bedHalfDepth = (PLOT_ROWS * PLOT_SPACING) / 2 + 0.1
+  const bedHalfWidth = (plotCols * plotSpacing) / 2 + 0.1
+  const bedHalfDepth = (plotRows * plotSpacing) / 2 + 0.1
   addMesh(group, boxGeometry, materials.woodDark, {
-    x: PLOT_ORIGIN_X,
+    x: originX,
     y: 0.06,
-    z: PLOT_ORIGIN_Z - bedHalfDepth,
+    z: originZ - bedHalfDepth,
     sx: bedHalfWidth * 2 + 0.16,
     sy: 0.12,
     sz: 0.14,
@@ -351,9 +357,9 @@ export function createWorld(scene: THREE.Scene): World {
     receive: true,
   })
   addMesh(group, boxGeometry, materials.woodDark, {
-    x: PLOT_ORIGIN_X,
+    x: originX,
     y: 0.06,
-    z: PLOT_ORIGIN_Z + bedHalfDepth,
+    z: originZ + bedHalfDepth,
     sx: bedHalfWidth * 2 + 0.16,
     sy: 0.12,
     sz: 0.14,
@@ -361,9 +367,9 @@ export function createWorld(scene: THREE.Scene): World {
     receive: true,
   })
   addMesh(group, boxGeometry, materials.woodDark, {
-    x: PLOT_ORIGIN_X - bedHalfWidth,
+    x: originX - bedHalfWidth,
     y: 0.06,
-    z: PLOT_ORIGIN_Z,
+    z: originZ,
     sx: 0.14,
     sy: 0.12,
     sz: bedHalfDepth * 2,
@@ -371,9 +377,9 @@ export function createWorld(scene: THREE.Scene): World {
     receive: true,
   })
   addMesh(group, boxGeometry, materials.woodDark, {
-    x: PLOT_ORIGIN_X + bedHalfWidth,
+    x: originX + bedHalfWidth,
     y: 0.06,
-    z: PLOT_ORIGIN_Z,
+    z: originZ,
     sx: 0.14,
     sy: 0.12,
     sz: bedHalfDepth * 2,

@@ -22,7 +22,7 @@ export interface Controls {
   update(dt: number): void
   setEnabled(enabled: boolean): void
   isEnabled(): boolean
-  /** ทิศทางเดินล่าสุดในพิกัดโลก (ใช้ต่อยอดใน Phase 3) */
+  /** ทิศทางเดินล่าสุดในพิกัดโลก (เช่น ใช้ตอนเลือกเครื่องมือ/แสดงท่าทาง) */
   getMoveDirection(): { x: number; z: number }
   dispose(): void
 }

@@ -1,9 +1,10 @@
 // ค่าคงที่ layout ของโลก 3D — ใช้ร่วมกันระหว่าง world / player / controls
-// Phase 3 จะเปลี่ยนมาใช้ค่าจริงจาก bootstrap (จำนวนแปลง/ตำแหน่งร้าน) แทนค่าคงที่ชุดนี้
+// ผังแปลงจริงมาจาก bootstrap (backend) ค่าคงที่ชุดนี้เป็นค่าเริ่มต้น/ค่าสำรอง
 
 import type { AABB, WorldBounds } from './collision'
+import type { FarmLayout } from '../types'
 
-/** จำนวนคอลัมน์ของแปลงผัก (Phase 3 อ่านจาก bootstrap) */
+/** จำนวนคอลัมน์ของแปลงผัก (ค่าเริ่มต้น — backend ส่งผังจริงมาทาง bootstrap) */
 export const PLOT_COLS = 6
 /** จำนวนแถวของแปลงผัก */
 export const PLOT_ROWS = 5
@@ -15,8 +16,61 @@ export const PLOT_SIZE = 1.7
 export const PLOT_ORIGIN_X = 0
 /** จุดกำเนิดแกน Z ของลานแปลง */
 export const PLOT_ORIGIN_Z = 0
-/** รัศมี sprinkler ที่รดน้ำรอบแปลง (แสดงผล/อ้างอิง Phase 3) */
+/** รัศมี sprinkler ที่รดน้ำรอบแปลง (แสดงผล — backend ตรวจซ้ำเสมอ) */
 export const SPRINKLER_RADIUS = 4.2
+
+/** ผังสำรองกรณี bootstrap ยังไม่มา — ต้องตรงกับ backend */
+export const DEFAULT_FARM_LAYOUT: FarmLayout = {
+  cols: PLOT_COLS,
+  rows: PLOT_ROWS,
+  spacing: PLOT_SPACING,
+  plotSize: PLOT_SIZE,
+  originX: PLOT_ORIGIN_X,
+  originZ: PLOT_ORIGIN_Z,
+  sprinklerRadius: SPRINKLER_RADIUS,
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+/** ตรวจ/เติมผังให้ปลอดภัยก่อนใช้คำนวณ (ค่าเสีย → ใช้ค่าเริ่มต้น) */
+export function resolveFarmLayout(layout: FarmLayout | null | undefined): FarmLayout {
+  if (!layout) return DEFAULT_FARM_LAYOUT
+  if (
+    !Number.isInteger(layout.cols) ||
+    !Number.isInteger(layout.rows) ||
+    layout.cols < 1 ||
+    layout.rows < 1 ||
+    !isFiniteNumber(layout.spacing) ||
+    layout.spacing <= 0 ||
+    !isFiniteNumber(layout.plotSize) ||
+    layout.plotSize <= 0
+  ) {
+    return DEFAULT_FARM_LAYOUT
+  }
+  return {
+    cols: layout.cols,
+    rows: layout.rows,
+    spacing: layout.spacing,
+    plotSize: layout.plotSize,
+    originX: isFiniteNumber(layout.originX) ? layout.originX : 0,
+    originZ: isFiniteNumber(layout.originZ) ? layout.originZ : 0,
+    sprinklerRadius: isFiniteNumber(layout.sprinklerRadius) && layout.sprinklerRadius > 0
+      ? layout.sprinklerRadius
+      : SPRINKLER_RADIUS,
+  }
+}
+
+/** ตำแหน่งกลางแปลง index (สูตรเดียวกับ backend plotCenter) */
+export function farmPlotCenter(index: number, layout: FarmLayout): { x: number; z: number } {
+  const col = index % layout.cols
+  const row = Math.floor(index / layout.cols)
+  return {
+    x: layout.originX + (col - (layout.cols - 1) / 2) * layout.spacing,
+    z: layout.originZ + (row - (layout.rows - 1) / 2) * layout.spacing,
+  }
+}
 
 /** รัศมีตัวผู้เล่นสำหรับการชน (เมตร) */
 export const PLAYER_RADIUS = 0.38
@@ -85,7 +139,7 @@ const EAST_ROW_X = 11.2
 
 /**
  * เปลือกแผงร้าน 6 จุดรอบลานตลาด
- * (Phase 4 จะผูกป้าย/UI จริงเข้ากับ id เหล่านี้)
+ * (ป้าย/UI ด้านหน้าผูกกับ id เหล่านี้ผ่าน stationMeta.ts)
  */
 export const MARKET_STALLS: StallSpec[] = [
   {
@@ -145,19 +199,8 @@ export const MARKET_STALLS: StallSpec[] = [
 ]
 
 /**
- * ตำแหน่งกลางแปลงตาม index (เรียงซ้าย→ขวา, หลัง→หน้า)
- * index 0 อยู่มุมตะวันตกเฉียงเหนือของลานแปลง
+ * กล่องชนของแผงร้าน (คำนวณจาก yaw ±90° ให้เป็น AABB)
  */
-export function plotPosition(index: number): { x: number; z: number } {
-  const col = index % PLOT_COLS
-  const row = Math.floor(index / PLOT_COLS)
-  return {
-    x: PLOT_ORIGIN_X + (col - (PLOT_COLS - 1) / 2) * PLOT_SPACING,
-    z: PLOT_ORIGIN_Z + (row - (PLOT_ROWS - 1) / 2) * PLOT_SPACING,
-  }
-}
-
-/** กล่องชนของแผงร้าน (คำนวณจาก yaw ±90° ให้เป็น AABB) */
 export function stallCollider(spec: StallSpec): AABB {
   const halfWidth = 2.05
   const halfDepth = 1.25

@@ -6,15 +6,7 @@
 
 import * as THREE from 'three'
 import type { FarmLayout, GameState, Plant, Plot } from '../types'
-import {
-  PLOT_COLS,
-  PLOT_ORIGIN_X,
-  PLOT_ORIGIN_Z,
-  PLOT_ROWS,
-  PLOT_SIZE,
-  PLOT_SPACING,
-  SPRINKLER_RADIUS,
-} from './layout'
+import { farmPlotCenter, resolveFarmLayout } from './layout'
 
 export interface PlotSnapshot {
   index: number
@@ -43,58 +35,8 @@ export interface Farm {
   dispose(): void
 }
 
-/** ผังสำรองกรณี bootstrap ยังไม่มา — ต้องตรงกับ backend */
-export const DEFAULT_FARM_LAYOUT: FarmLayout = {
-  cols: PLOT_COLS,
-  rows: PLOT_ROWS,
-  spacing: PLOT_SPACING,
-  plotSize: PLOT_SIZE,
-  originX: PLOT_ORIGIN_X,
-  originZ: PLOT_ORIGIN_Z,
-  sprinklerRadius: SPRINKLER_RADIUS,
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
-/** ตรวจ/เติมผังให้ปลอดภัยก่อนใช้คำนวณ */
-export function resolveFarmLayout(layout: FarmLayout | null | undefined): FarmLayout {
-  if (!layout) return DEFAULT_FARM_LAYOUT
-  if (
-    !Number.isInteger(layout.cols) ||
-    !Number.isInteger(layout.rows) ||
-    layout.cols < 1 ||
-    layout.rows < 1 ||
-    !isFiniteNumber(layout.spacing) ||
-    layout.spacing <= 0 ||
-    !isFiniteNumber(layout.plotSize) ||
-    layout.plotSize <= 0
-  ) {
-    return DEFAULT_FARM_LAYOUT
-  }
-  return {
-    cols: layout.cols,
-    rows: layout.rows,
-    spacing: layout.spacing,
-    plotSize: layout.plotSize,
-    originX: isFiniteNumber(layout.originX) ? layout.originX : 0,
-    originZ: isFiniteNumber(layout.originZ) ? layout.originZ : 0,
-    sprinklerRadius: isFiniteNumber(layout.sprinklerRadius) && layout.sprinklerRadius > 0
-      ? layout.sprinklerRadius
-      : SPRINKLER_RADIUS,
-  }
-}
-
-/** ตำแหน่งกลางแปลง index (สูตรเดียวกับ backend plotCenter) */
-export function farmPlotCenter(index: number, layout: FarmLayout): { x: number; z: number } {
-  const col = index % layout.cols
-  const row = Math.floor(index / layout.cols)
-  return {
-    x: layout.originX + (col - (layout.cols - 1) / 2) * layout.spacing,
-    z: layout.originZ + (row - (layout.rows - 1) / 2) * layout.spacing,
-  }
-}
+/** ผังแปลงจริงมาจาก layout.ts — คง re-export ไว้ให้โมดูลอื่นใช้ path เดิมได้ */
+export { DEFAULT_FARM_LAYOUT, farmPlotCenter, resolveFarmLayout } from './layout'
 
 // ---------- สีประจำพืช (deterministic จาก id) ----------
 

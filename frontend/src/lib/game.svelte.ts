@@ -257,7 +257,7 @@ class GameStore {
     return (this.state?.coins ?? 0) >= amount
   }
 
-  // --- อุปกรณ์และสปริงเกอร์ (ข้อมูลเท่านั้น — UI เป็นงาน Phase 3-4) ---
+  // --- อุปกรณ์และสปริงเกอร์ (ข้อมูล — แสดงผลผ่าน EquipmentPanel/Hotbar/ฉาก 3D) ---
   equipmentDef(id: string): EquipmentDef | undefined {
     return this.equipmentDefs.find((def) => def.id === id)
   }

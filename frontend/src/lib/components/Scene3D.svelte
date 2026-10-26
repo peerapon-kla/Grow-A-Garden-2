@@ -115,7 +115,7 @@
     const maxPixelRatio = finePointer ? 1.75 : 1.5
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio))
 
-    const world: World = createWorld(scene)
+    const world: World = createWorld(scene, game.farmLayout)
     const stations: Stations = createStations(scene)
 
     const avatar: PlayerAvatar = createPlayer()

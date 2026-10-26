@@ -289,6 +289,15 @@
     background: rgba(255, 255, 255, 0.28);
   }
 
+  /* จอสัมผัสต้องแตะง่าย — ปุ่มปิดอย่างน้อย 44×44 */
+  @media (pointer: coarse) {
+    .close-btn {
+      width: 44px;
+      height: 44px;
+      font-size: 0.95rem;
+    }
+  }
+
   .help-modal section {
     display: flex;
     flex-direction: column;
@@ -437,7 +446,6 @@
     .modal-body {
       padding: 12px;
     }
-
     .control-row {
       flex-direction: column;
       gap: 2px;

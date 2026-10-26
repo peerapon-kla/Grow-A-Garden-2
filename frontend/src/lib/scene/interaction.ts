@@ -44,7 +44,7 @@ export interface ScenePrompt {
   sprinklerId?: string
 }
 
-/** ชื่อเดิมของ Phase 3 — ตอนนี้ prompt รองรับแผงร้าน/สปริงเกอร์ด้วย */
+/** prompt รองรับแผงร้าน/สปริงเกอร์ด้วย — ไม่ใช่แค่แปลง */
 export type PlotPrompt = ScenePrompt
 
 export interface InteractionOptions {
