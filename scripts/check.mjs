@@ -30,6 +30,6 @@ if (existsSync(path.join(frontendDir, 'node_modules'))) {
 }
 
 run('ตรวจ Go (vet)', 'go', ['vet', './...'], backendDir)
-run('ทดสอบ Go (test)', 'go', ['test', './...'], backendDir)
+run('ทดสอบ Go (test + race detector)', 'go', ['test', '-race', './...'], backendDir)
 
 console.log('\n✅ ผ่านการตรวจทั้งหมด')

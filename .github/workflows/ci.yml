@@ -1,0 +1,47 @@
+# CI ของ Grow A Garden 2: ตรวจ Go (vet + test -race) และ web (svelte-check + build)
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  go:
+    name: Backend (Go)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache-dependency-path: backend/go.mod
+
+      - name: go vet
+        working-directory: backend
+        run: go vet ./...
+
+      - name: go test (race)
+        working-directory: backend
+        run: go test -race ./...
+
+  web:
+    name: Frontend (Svelte + TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: ติดตั้ง dependency
+        run: npm --prefix frontend ci
+
+      - name: ตรวจ (svelte-check)
+        run: npm --prefix frontend run check
+
+      - name: build
+        run: npm --prefix frontend run build

@@ -11,7 +11,8 @@
     "dev:frontend": "npm --prefix frontend run dev",
     "build": "node scripts/build.mjs",
     "start": "node scripts/start.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "e2e": "node scripts/e2e.mjs"
   },
   "engines": {
     "node": ">=20"
