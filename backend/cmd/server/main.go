@@ -3,7 +3,7 @@ package main
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -19,29 +19,33 @@ import (
 )
 
 func main() {
-	log.SetFlags(log.Ltime)
+	// log แบบมีโครงสร้าง (key=value) ภาษาไทยในข้อความ
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	})))
 
 	port := env("PORT", "8080")
 	dataDir := env("DATA_DIR", filepath.Join("data", "saves"))
 
 	st, err := store.New(dataDir)
 	if err != nil {
-		log.Fatalf("เริ่มระบบบันทึกไม่สำเร็จ: %v", err)
+		slog.Error("เริ่มระบบบันทึกไม่สำเร็จ", "error", err)
+		os.Exit(1)
 	}
 
 	players, loadErr := st.LoadAll()
 	if loadErr != nil {
-		log.Printf("คำเตือน: %v", loadErr)
+		slog.Warn("โหลด save บางไฟล์ไม่สำเร็จ", "error", loadErr)
 	}
-	log.Printf("โหลดผู้เล่น %d คน จาก %s", len(players), st.Dir())
+	slog.Info("โหลดผู้เล่นสำเร็จ", "players", len(players), "dir", st.Dir())
 
 	engine := game.New(players)
 	handler := api.New(engine).Handler()
 
 	// ถ้ากำหนด STATIC_DIR จะเสิร์ฟไฟล์ frontend ที่ build แล้วจากพอร์ตเดียวกันด้วย
 	if staticDir := os.Getenv("STATIC_DIR"); staticDir != "" {
-		handler = withStatic(handler, staticDir)
-		log.Printf("เสิร์ฟไฟล์ frontend จาก %s", staticDir)
+		handler = api.GzipMiddleware(withStatic(handler, staticDir))
+		slog.Info("เสิร์ฟไฟล์ frontend", "dir", staticDir)
 	}
 
 	server := &http.Server{
@@ -75,22 +79,23 @@ func main() {
 	}()
 
 	go func() {
-		log.Printf("API พร้อมใช้งานที่ http://localhost:%s", port)
+		slog.Info("API พร้อมใช้งาน", "url", "http://localhost:"+port)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("HTTP server หยุดทำงาน: %v", err)
+			slog.Error("HTTP server หยุดทำงาน", "error", err)
+			os.Exit(1)
 		}
 	}()
 
 	<-stop
-	log.Println("กำลังปิดเซิร์ฟเวอร์...")
+	slog.Info("กำลังปิดเซิร์ฟเวอร์")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
-		log.Printf("ปิด HTTP server ไม่เรียบร้อย: %v", err)
+		slog.Warn("ปิด HTTP server ไม่เรียบร้อย", "error", err)
 	}
 	flush(engine, st)
-	log.Println("บันทึกข้อมูลเรียบร้อย ปิดระบบ")
+	slog.Info("บันทึกข้อมูลเรียบร้อย ปิดระบบ")
 }
 
 // withStatic เสิร์ฟไฟล์ frontend ที่ build แล้ว (โหมด deploy พอร์ตเดียว)
@@ -127,13 +132,13 @@ func flush(engine *game.Engine, st *store.Store) {
 	saved := 0
 	for id, raw := range dirty {
 		if err := st.SaveRaw(id, raw); err != nil {
-			log.Printf("บันทึกผู้เล่น %s ไม่สำเร็จ: %v", id, err)
+			slog.Error("บันทึกผู้เล่นไม่สำเร็จ", "player", id, "error", err)
 			continue
 		}
 		saved++
 	}
 	if saved > 0 {
-		log.Printf("บันทึกความคืบหน้า %d คน", saved)
+		slog.Info("บันทึกความคืบหน้า", "players", saved)
 	}
 }
 

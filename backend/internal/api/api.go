@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
+	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -17,19 +19,31 @@ import (
 const (
 	cookieName = "gag_player"
 	maxBody    = 8 << 10 // 8KB
+
+	// จำกัดคำขอต่อผู้เล่น: 25 ครั้ง/วินาที เก็บได้สูงสุด 50 (พอสำหรับ polling 1 วิ/ครั้ง + action)
+	ratePerSecond = 25
+	rateBurst     = 50
 )
+
+// startedAt ใช้คำนวณ uptime ใน /api/health
+var startedAt = time.Now()
 
 // Server รวม dependency ที่ handler ต้องใช้
 type Server struct {
-	engine *game.Engine
+	engine  *game.Engine
+	limiter *rateLimiter
 }
 
 // New สร้าง API server
 func New(engine *game.Engine) *Server {
-	return &Server{engine: engine}
+	return &Server{
+		engine:  engine,
+		limiter: newRateLimiter(ratePerSecond, rateBurst),
+	}
 }
 
 // Handler คืน http.Handler พร้อม middleware ทั้งหมด
+// ลำดับ: recover → CORS → playerID → logging → rate limit → gzip → mux
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -39,16 +53,25 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/action", s.handleAction)
 	mux.HandleFunc("POST /api/reset", s.handleReset)
 
-	return s.withRecover(s.withCORS(s.withPlayerID(s.withLogging(mux))))
+	var handler http.Handler = mux
+	handler = GzipMiddleware(handler)
+	handler = s.withRateLimit(handler)
+	handler = s.withLogging(handler)
+	handler = s.withPlayerID(handler)
+	handler = s.withCORS(handler)
+	handler = s.withRecover(handler)
+	return handler
 }
 
 // --- handlers ---
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":      true,
-		"players": s.engine.Count(),
-		"time":    time.Now().Unix(),
+		"ok":            true,
+		"players":       s.engine.Count(),
+		"time":          time.Now().Unix(),
+		"version":       buildVersion(),
+		"uptimeSeconds": int64(time.Since(startedAt).Seconds()),
 	})
 }
 
@@ -125,11 +148,24 @@ func (s *Server) withPlayerID(next http.Handler) http.Handler {
 			Path:     "/",
 			MaxAge:   60 * 60 * 24 * 365,
 			HttpOnly: true,
+			Secure:   requestIsHTTPS(r),
 			SameSite: http.SameSiteLaxMode,
 		})
 		r = r.WithContext(withPlayerIDContext(r.Context(), id))
 		next.ServeHTTP(w, r)
 	})
+}
+
+// requestIsHTTPS ตรวจว่าคำขอเข้ามาทาง HTTPS หรือไม่
+// (รองรับ reverse proxy ที่ส่ง X-Forwarded-Proto และบังคับผ่าน env GAG_COOKIE_SECURE=1)
+func requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		return true
+	}
+	return os.Getenv("GAG_COOKIE_SECURE") == "1"
 }
 
 func (s *Server) withCORS(next http.Handler) http.Handler {
@@ -138,6 +174,8 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 		"http://127.0.0.1:5173": true,
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// บอก cache ว่า response ต่างกันตาม Origin (กัน ACAO ผิดตัวจาก cache)
+		w.Header().Add("Vary", "Origin")
 		if origin := r.Header.Get("Origin"); allowed[origin] {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
@@ -152,23 +190,60 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 	})
 }
 
+// statusRecorder จำ status code ไว้ให้ log
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *statusRecorder) Write(body []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(body)
+}
+
 func (s *Server) withLogging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		next.ServeHTTP(w, r)
-		log.Printf("%s %s %s", r.Method, r.URL.Path, time.Since(start).Round(time.Millisecond))
+		rec := &statusRecorder{ResponseWriter: w}
+		next.ServeHTTP(rec, r)
+		if rec.status == 0 {
+			rec.status = http.StatusOK
+		}
+		slog.Info("http",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
 	})
 }
 
 func (s *Server) withRecover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w}
 		defer func() {
-			if rec := recover(); rec != nil {
-				log.Printf("panic: %v", rec)
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "เซิร์ฟเวอร์ขัดข้อง"})
+			if recovered := recover(); recovered != nil {
+				slog.Error("panic ใน handler",
+					"path", r.URL.Path,
+					"panic", recovered,
+					"stack", string(debug.Stack()),
+				)
+				// เขียน error ได้เฉพาะเมื่อยังไม่เริ่มส่ง response
+				if rec.status == 0 {
+					writeJSON(rec, http.StatusInternalServerError, map[string]string{"error": "เซิร์ฟเวอร์ขัดข้อง"})
+				}
 			}
 		}()
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(rec, r)
 	})
 }
 
@@ -179,7 +254,7 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
-		log.Printf("เขียน JSON ไม่สำเร็จ: %v", err)
+		slog.Warn("เขียน JSON ไม่สำเร็จ", "error", err)
 	}
 }
 
@@ -202,4 +277,14 @@ func validID(id string) bool {
 		}
 	}
 	return true
+}
+
+// buildVersion อ่านเวอร์ชันจาก build info (กำหนดตอน build ด้วย -ldflags "-X main.version=...")
+// ถ้าไม่มีจะคืน "dev"
+func buildVersion() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok || info.Main.Version == "" || info.Main.Version == "(devel)" {
+		return "dev"
+	}
+	return info.Main.Version
 }

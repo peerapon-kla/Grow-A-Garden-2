@@ -164,6 +164,22 @@ PORT=8090 npm start  # ถ้าพอร์ต 8080 ถูกใช้อยู
 > `npm run build` แยก three.js เป็น vendor chunk เพื่อให้ตัวเกมโหลดเร็วและ cache ได้นาน
 > (เตือนขนาด chunk ถูกตั้งเพดาน 800 kB เพราะ three.js เองมีขนาดใหญ่)
 
+### Docker (image เดียว)
+
+```bash
+docker build -t grow-a-garden-2 .
+docker run -p 8080:8080 -v gag-data:/data grow-a-garden-2
+```
+
+- image ทำงานด้วย user `gag` (ไม่ใช่ root) และมี HEALTHCHECK เรียก `/api/health`
+- ข้อมูลเกมเก็บที่ volume `/data` (`DATA_DIR=/data`) — ลบ volume = รีเซ็ตทุกคน
+- ต้องมี `frontend/package-lock.json` ใน repo (มีอยู่แล้ว) เพื่อให้ `npm ci` ทำงาน
+
+### CI
+
+`.github/workflows/ci.yml` รัน 2 งาน: `go vet` + `go test -race` และ
+svelte-check + build frontend ทุกครั้งที่ push/PR
+
 ---
 
 ## ⚙️ Environment variables (backend)
@@ -172,9 +188,13 @@ PORT=8090 npm start  # ถ้าพอร์ต 8080 ถูกใช้อยู
 |---|---|---|
 | `PORT` | `8080` | พอร์ตของ HTTP API |
 | `DATA_DIR` | `data/saves` (เทียบกับ cwd) | โฟลเดอร์เก็บไฟล์ save |
-| `STATIC_DIR` | – | ถ้ากำหนด จะเสิร์ฟไฟล์ frontend จากโฟลเดอร์นี้ด้วย |
+| `STATIC_DIR` | – | ถ้ากำหนด จะเสิร์ฟไฟล์ frontend จากโฟลเดอร์นี้ด้วย (บีบอัด gzip อัตโนมัติ) |
+| `GAG_COOKIE_SECURE` | – | ตั้ง `1` เพื่อบังคับคุกกี้ `Secure` เมื่อรันหลัง reverse proxy ที่ไม่ส่ง `X-Forwarded-Proto` |
 
 ตัวอย่าง: `PORT=9090 DATA_DIR=./saves go run ./cmd/server`
+
+> คุกกี้ `gag_player` จะมี `Secure` อัตโนมัติเมื่อคำขอมาแบบ HTTPS
+> (ตรวจจาก TLS หรือ `X-Forwarded-Proto: https`)
 
 ---
 
@@ -182,12 +202,16 @@ PORT=8090 npm start  # ถ้าพอร์ต 8080 ถูกใช้อยู
 
 | Method | Path | รายละเอียด |
 |---|---|---|
-| `GET` | `/api/health` | สถานะเซิร์ฟเวอร์ + จำนวนผู้เล่น |
+| `GET` | `/api/health` | สถานะเซิร์ฟเวอร์: `ok`, `players`, `version`, `uptimeSeconds`, `time` |
 | `GET` | `/api/catalog` | รายการพืชทั้งหมด |
 | `GET` | `/api/bootstrap` | state ผู้เล่น + catalog + upgrades + equipment + farmLayout + config |
 | `GET` | `/api/state` | snapshot ล่าสุด (frontend poll ทุก 1 วินาที) |
 | `POST` | `/api/action` | กระทำหนึ่งอย่าง คืน `{ ok, state, events }` |
 | `POST` | `/api/reset` | เริ่มสวนใหม่ (ใช้โดยปุ่มรีเซ็ตในเกม) |
+
+ทุก response ถูกบีบอัด gzip เมื่อ client ส่ง `Accept-Encoding: gzip`
+(ทั้ง JSON และไฟล์ static) และถูกจำกัดอัตรา **25 คำขอ/วินาที ต่อผู้เล่น**
+(เก็บได้สูงสุด 50) — เกินแล้วได้ `429` พร้อม header `Retry-After`
 
 `/api/action` รับ body เช่น:
 

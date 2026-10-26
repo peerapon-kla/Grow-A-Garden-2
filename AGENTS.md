@@ -29,7 +29,8 @@ npm run setup       # ติดตั้ง dependency frontend (ครั้ง
 npm run dev         # backend :8080 + frontend :5173 พร้อมกัน (ใช้เป็นหลัก)
 npm run dev:backend # go run ./cmd/server
 npm run dev:frontend
-npm run check       # svelte-check + go vet + go test
+npm run check       # svelte-check + go vet + go test -race
+npm run e2e         # smoke test ผ่าน Chrome CDP (ต้องรัน npm run dev ก่อน; ข้ามได้ถ้าไม่มี Chrome)
 npm run build       # dist/public + dist/growagarden
 npm start           # เสิร์ฟโปรดักชันพอร์ตเดียว :8080
 ```
@@ -110,6 +111,18 @@ autosave (8s) ──► engine.Flush() (marshal ใต้ lock) ──► store.
 - ตอนโหลด save จะ `catchUp()` เดินเวลา offline ทีละ 1 วินาที สูงสุด 4 ชั่วโมง
 - `normalize()` รองรับ save รุ่นเก่า/field ที่หาย; `normalizeEquipment()` ตรวจอุปกรณ์
   และคืนสปริงเกอร์ที่พิกัดเสีย/นอกเขตรั้วกลับเข้าสต็อก พร้อมบังคับเพดาน 6 ตัว
+
+### Middleware และการ deploy
+
+- ลำดับ middleware: `recover → CORS → playerID → logging → rate limit → gzip → mux`
+- **gzip** บีบอัดทั้ง JSON และไฟล์ static (`Accept-Encoding: gzip`, ยกเว้น HEAD/Range)
+- **rate limit**: token bucket 25 คำขอ/วินาที ต่อผู้เล่น เก็บได้ 50 → เกินได้ `429` + `Retry-After`
+- **log**: `log/slog` (key=value) — panic บันทึก stack ผ่าน `debug.Stack()`
+- **cookie `gag_player`**: `HttpOnly`, `SameSite=Lax`, และ `Secure` อัตโนมัติเมื่อ HTTPS
+  (TLS หรือ `X-Forwarded-Proto: https`) หรือบังคับด้วย env `GAG_COOKIE_SECURE=1`
+- `/api/health` คืน `ok / players / version / uptimeSeconds / time`
+- `Dockerfile` (multi-stage node → golang → alpine) เสิร์ฟพอร์ตเดียว, user `gag`,
+  volume `/data`, HEALTHCHECK เรียก `/api/health`; มี `.dockerignore` แล้ว
 
 ### การบันทึก
 

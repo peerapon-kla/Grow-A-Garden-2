@@ -1,0 +1,13 @@
+# ไม่เอาไฟล์ที่ไม่ต้องใช้เข้า image (ลด context + กันข้อมูลจริงหลุด)
+.git
+.github
+.gitignore
+node_modules
+**/node_modules
+dist
+legacy
+backend/data/saves
+backend/data/saves/*.bak
+backend/data/saves/*.corrupt-*
+*.log
+.DS_Store

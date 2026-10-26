@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -223,5 +224,107 @@ func TestCORSPreflightDisallowedOrigin(t *testing.T) {
 	resp := rec.Result()
 	if got := resp.Header.Get("Access-Control-Allow-Origin"); got != "" {
 		t.Fatalf("origin ที่ไม่อนุญาตต้องไม่มี Access-Control-Allow-Origin header, ได้ %q", got)
+	}
+}
+
+// --- Phase 4: health/gzip/rate limit/cookie Secure ---
+
+func TestHealthHasVersionAndUptime(t *testing.T) {
+	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/health", "", nil)
+	var body struct {
+		OK            bool   `json:"ok"`
+		Version       string `json:"version"`
+		UptimeSeconds int64  `json:"uptimeSeconds"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("อ่าน health ไม่ได้: %v", err)
+	}
+	if !body.OK {
+		t.Fatalf("health.ok ต้องเป็น true")
+	}
+	if body.Version == "" {
+		t.Fatalf("health.version ต้องไม่ว่าง (build info)")
+	}
+	if body.UptimeSeconds < 0 {
+		t.Fatalf("health.uptimeSeconds ต้อง >= 0, ได้ %d", body.UptimeSeconds)
+	}
+}
+
+func TestGzipCompressesJSON(t *testing.T) {
+	headers := http.Header{"Accept-Encoding": {"gzip, deflate"}}
+	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/catalog", "", headers)
+	if got := resp.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, ต้องการ gzip", got)
+	}
+	if !strings.Contains(strings.Join(resp.Header.Values("Vary"), ","), "Accept-Encoding") {
+		t.Fatalf("ควรมี Vary: Accept-Encoding")
+	}
+	reader, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		t.Fatalf("เปิด gzip body ไม่ได้: %v", err)
+	}
+	var plants []map[string]any
+	if err := json.NewDecoder(reader).Decode(&plants); err != nil {
+		t.Fatalf("ถอด gzip JSON ไม่ได้: %v", err)
+	}
+	if len(plants) == 0 {
+		t.Fatalf("catalog ต้องมีพืชอย่างน้อยหนึ่งชนิด")
+	}
+}
+
+func TestGzipSkippedWithoutAcceptEncoding(t *testing.T) {
+	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/health", "", nil)
+	if got := resp.Header.Get("Content-Encoding"); got != "" {
+		t.Fatalf("ไม่ควรบีบอัดเมื่อ client ไม่ได้ขอก, ได้ %q", got)
+	}
+}
+
+func TestRateLimitRejectsBurst(t *testing.T) {
+	h := newTestServer()
+	first := testRequest(t, h, http.MethodGet, "/api/state", "", nil)
+	hdr := forwardCookie(t, first)
+
+	limited := false
+	for i := 0; i < 80; i += 1 {
+		resp := testRequest(t, h, http.MethodGet, "/api/state", "", hdr)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if got := resp.Header.Get("Retry-After"); got == "" {
+				t.Fatalf("429 ต้องมี Retry-After")
+			}
+			limited = true
+			break
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("คำขอปกติต้องได้ 200, ได้ %d", resp.StatusCode)
+		}
+	}
+	if !limited {
+		t.Fatalf("ยิงรัว 80 ครั้งควรโดนจำกัดอัตรา (429)")
+	}
+}
+
+func TestCookieNotSecureOverHTTP(t *testing.T) {
+	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/state", "", nil)
+	for _, c := range resp.Cookies() {
+		if c.Name == cookieName && c.Secure {
+			t.Fatalf("คุกกี้ไม่ควรมี Secure เมื่อเป็น HTTP ธรรมดา")
+		}
+	}
+}
+
+func TestCookieSecureBehindProxy(t *testing.T) {
+	headers := http.Header{"X-Forwarded-Proto": {"https"}}
+	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/state", "", headers)
+	var found *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == cookieName {
+			found = c
+		}
+	}
+	if found == nil {
+		t.Fatalf("ควรออกคุกกี้ %s", cookieName)
+	}
+	if !found.Secure {
+		t.Fatalf("คุกกี้ต้องมี Secure เมื่อคำขอมาจาก HTTPS (X-Forwarded-Proto)")
 	}
 }
