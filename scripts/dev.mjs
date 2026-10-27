@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // รัน frontend (Vite :5173) + backend (Go :8080) พร้อมกันในคำสั่งเดียว
+// เปลี่ยนพอร์ตได้ด้วย env: PORT (backend), FRONTEND_PORT (frontend)
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import net from 'node:net'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -67,13 +69,41 @@ process.on('SIGINT', () => stop(0))
 process.on('SIGTERM', () => stop(0))
 
 const port = process.env.PORT ?? '8080'
+const frontendPort = process.env.FRONTEND_PORT ?? '5173'
+
+/** ตรวจว่าพอร์ตว่าว่างหรือไม่ (ดักก่อน spawn เพื่อบอกวิธีแก้เป็นภาษาไทย) */
+function portFree(value) {
+  return new Promise((resolve) => {
+    const probe = net.createServer()
+    probe.once('error', () => resolve(false))
+    probe.once('listening', () => probe.close(() => resolve(true)))
+    probe.listen(Number(value))
+  })
+}
+
+const [backendFree, frontendFree] = await Promise.all([portFree(port), portFree(frontendPort)])
+if (!backendFree || !frontendFree) {
+  if (!backendFree) {
+    console.error(`\n❌ พอร์ต backend ${port} ถูกใช้งานอยู่`)
+    console.error(`   ปิดโปรเซสเดิมก่อน หรือรันด้วยพอร์ตอื่น:  PORT=8090 npm run dev\n`)
+  }
+  if (!frontendFree) {
+    console.error(`\n❌ พอร์ต frontend ${frontendPort} ถูกใช้งานอยู่`)
+    console.error(`   ปิดโปรเซสเดิมก่อน หรือรันด้วยพอร์ตอื่น:  FRONTEND_PORT=5180 npm run dev\n`)
+  }
+  process.exit(1)
+}
 
 console.log('\n🌻 Grow A Garden 2 — เริ่มโหมดพัฒนา')
 console.log(`   backend  → http://localhost:${port}  (API + บันทึกเกม)`)
-console.log('   frontend → http://localhost:5173  (เปิดหน้านี้ในเบราว์เซอร์)')
+console.log(`   frontend → http://localhost:${frontendPort}  (เปิดหน้านี้ในเบราว์เซอร์)`)
 console.log('   กด Ctrl+C เพื่อหยุดทั้งสองโปรเซส\n')
 
-start('backend', '36', 'go', ['run', './cmd/server'], backendDir, { PORT: port })
+start('backend', '36', 'go', ['run', './cmd/server'], backendDir, {
+  PORT: port,
+  GAG_ALLOWED_ORIGINS: `http://localhost:${frontendPort},http://127.0.0.1:${frontendPort}`,
+})
 start('frontend', '35', 'npm', ['run', 'dev'], frontendDir, {
+  FRONTEND_PORT: frontendPort,
   VITE_API_TARGET: `http://localhost:${port}`,
 })

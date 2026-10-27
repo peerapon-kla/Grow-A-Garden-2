@@ -15,14 +15,15 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 // จะ resolve localhost เป็น IPv4 แล้วหาไม่เจอ — เลือกที่อยู่ที่ทั้ง Node และ Chrome ถึงกัน) ---
 let baseUrl = process.env.E2E_BASE_URL
 if (!baseUrl) {
-  const candidates = ['http://127.0.0.1:5173', 'http://[::1]:5173']
+  const frontendPort = process.env.FRONTEND_PORT ?? '5173'
+  const candidates = [`http://127.0.0.1:${frontendPort}`, `http://[::1]:${frontendPort}`]
   for (const cand of candidates) {
     try {
       const resp = await fetch(cand + '/api/health', { signal: AbortSignal.timeout(1500) })
       if (resp.ok) { baseUrl = cand; break }
     } catch { /* ลองที่อยู่ถัดไป */ }
   }
-  baseUrl ??= 'http://localhost:5173'
+  baseUrl ??= `http://localhost:${frontendPort}`
 }
 
 // --- หา Chrome (ถ้าไม่มีให้ข้าม) ---

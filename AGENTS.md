@@ -38,6 +38,8 @@ npm start           # เสิร์ฟโปรดักชันพอร์�
 - **ไม่มี live reload ฝั่ง Go** — แก้ backend ต้องรีสตาร์ท (`npm run dev` ใหม่)
 - Vite proxy `/api` → `http://localhost:8080` (ตั้งใน `frontend/vite.config.ts`)
 - ถ้าพอร์ต 8080 ถูกใช้อยู่: `PORT=8090 npm run dev` (สคริปต์จะตั้ง proxy ให้อัตโนมัติ)
+- ถ้าพอร์ต 5173 ถูกใช้อยู่ (เช่นโปรเจกต์อื่นถืออยู่): `FRONTEND_PORT=5180 npm run dev`
+  (สคริปต์ส่ง `GAG_ALLOWED_ORIGINS` ให้ backend และ e2e อ่านพอร์ตเดียวกัน)
 - พอร์ตชน = หยุดพร้อม error (strictPort) ไม่เลื่อนพอร์ตอัตโนมัติ
 - `npm run build` แยก `three` เป็น vendor chunk (`three-*.js`) — เตือนขนาดไฟล์ถูกตั้งเพดาน
   ไว้ที่ 800 kB เพราะตัว three.js เองใหญ่กว่า 500 kB

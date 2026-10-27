@@ -168,11 +168,23 @@ func requestIsHTTPS(r *http.Request) bool {
 	return os.Getenv("GAG_COOKIE_SECURE") == "1"
 }
 
-func (s *Server) withCORS(next http.Handler) http.Handler {
+// allowedOrigins ค่าเริ่มต้นคือ Vite dev :5173 — เพิ่ม origin อื่นได้ด้วย env
+// GAG_ALLOWED_ORIGINS="http://localhost:5180,http://127.0.0.1:5180" (คั่นด้วยจุลภาค)
+func allowedOrigins() map[string]bool {
 	allowed := map[string]bool{
 		"http://localhost:5173": true,
 		"http://127.0.0.1:5173": true,
 	}
+	for _, origin := range strings.Split(os.Getenv("GAG_ALLOWED_ORIGINS"), ",") {
+		if origin = strings.TrimSpace(origin); origin != "" {
+			allowed[origin] = true
+		}
+	}
+	return allowed
+}
+
+func (s *Server) withCORS(next http.Handler) http.Handler {
+	allowed := allowedOrigins()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// บอก cache ว่า response ต่างกันตาม Origin (กัน ACAO ผิดตัวจาก cache)
 		w.Header().Add("Vary", "Origin")
