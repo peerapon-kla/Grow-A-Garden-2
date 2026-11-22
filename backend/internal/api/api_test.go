@@ -303,6 +303,29 @@ func TestRateLimitRejectsBurst(t *testing.T) {
 	}
 }
 
+// TestRateLimitNoCookieCannotBypassByRotatingID ตรวจว่าการไม่ส่งคุกกี้ (จึงได้ id ใหม่ทุกครั้ง)
+// ไม่สามารถหลบ rate limit ได้ เพราะเราจำกัดที่ IP ก่อน
+func TestRateLimitNoCookieCannotBypassByRotatingID(t *testing.T) {
+	h := newTestServer()
+	limited := false
+	for i := 0; i < 80; i++ {
+		resp := testRequest(t, h, http.MethodGet, "/api/state", "", nil)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			if got := resp.Header.Get("Retry-After"); got == "" {
+				t.Fatalf("429 ต้องมี Retry-After")
+			}
+			limited = true
+			break
+		}
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("คำขอปกติต้องได้ 200, ได้ %d", resp.StatusCode)
+		}
+	}
+	if !limited {
+		t.Fatalf("การหมุน player id ใหม่ไม่ควรหลบ rate limit ต่อ IP")
+	}
+}
+
 func TestCookieNotSecureOverHTTP(t *testing.T) {
 	resp := testRequest(t, newTestServer(), http.MethodGet, "/api/state", "", nil)
 	for _, c := range resp.Cookies() {

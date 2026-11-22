@@ -100,15 +100,18 @@ request ──► withPlayerID (คุกกี้ gag_player) ──► handler
 game loop (1s) ──► engine.Tick (lock) ──► advance():
                     sprinklerWater → growth → market → orders
 autosave (8s) ──► engine.Flush() (marshal ใต้ lock) ──► store.SaveRaw()
+                                                    └─► engine.Commit(id, revision)
 ```
 
 - `Engine` มี `sync.Mutex` ตัวเดียว ครอบทุกการอ่าน/เขียน state ของผู้เล่น
-- `Tick` เดินเวลาให้ทุกคนทีละ 1 วินาที (`MaxTickStep`) — การเติบโตหยุดเมื่อไม่ได้รดน้ำ
+- `Tick` เดินเวลาตามเวลาจริงที่ผ่านไป (ปัดเป็น step, อย่างน้อย 1 และไม่เกิน `MaxTickSteps`) — การเติบโตหยุดเมื่อไม่ได้รดน้ำ
 - `advance()` เรียก `sprinklerWater(p)` ก่อน growth loop เสมอ จึงทำงานทั้งตอน Tick
   และตอน `catchUp()` offline — สปริงเกอร์รดแปลงที่ยังโตไม่เต็มที่ในรัศมีให้อัตโนมัติ
 - `buildState` สร้าง DTO ที่มีค่าคำนวณแล้ว (xpToNext, plotCost, upgradeCosts,
   inventoryValue, ready) และ **คัดลอก** map/slice ของอุปกรณ์/สปริงเกอร์/แปลง
 - **ห้ามคืน pointer ของ Player ออกนอก lock** — ใช้ `Flush()` ที่ marshal เป็น JSON ใต้ lock
+  และคืน `[]PlayerSave{ID, Raw, Revision}`; caller ต้องเรียก `Commit(id, revision)` หลังเขียนสำเร็จ
+  (ถ้า revision เปลี่ยนระหว่างเขียนจะไม่ล้าง dirty เพื่อบันทึกรอบถัดไป)
   (เคยเป็น data race มาก่อน อย่าทำซ้ำ)
 - ตอนโหลด save จะ `catchUp()` เดินเวลา offline ทีละ 1 วินาที สูงสุด 4 ชั่วโมง
 - `normalize()` รองรับ save รุ่นเก่า/field ที่หาย; `normalizeEquipment()` ตรวจอุปกรณ์
@@ -118,7 +121,9 @@ autosave (8s) ──► engine.Flush() (marshal ใต้ lock) ──► store.
 
 - ลำดับ middleware: `recover → CORS → playerID → logging → rate limit → gzip → mux`
 - **gzip** บีบอัดทั้ง JSON และไฟล์ static (`Accept-Encoding: gzip`, ยกเว้น HEAD/Range)
-- **rate limit**: token bucket 25 คำขอ/วินาที ต่อผู้เล่น เก็บได้ 50 → เกินได้ `429` + `Retry-After`
+- **rate limit**: token bucket 25 คำขอ/วินาที เก็บได้ 50 ต่อ **IP และต่อผู้เล่น** → เกินได้ `429` + `Retry-After`
+  (ตรวจ IP ก่อนเพื่อกันการหมุนคุกกี้ใหม่หนี limit)
+- **เพดานผู้เล่น**: `MaxPlayers = 1000` ใน memory — เกินได้ `503` (ไม่สร้างผู้เล่นใหม่)
 - **log**: `log/slog` (key=value) — panic บันทึก stack ผ่าน `debug.Stack()`
 - **cookie `gag_player`**: `HttpOnly`, `SameSite=Lax`, และ `Secure` อัตโนมัติเมื่อ HTTPS
   (TLS หรือ `X-Forwarded-Proto: https`) หรือบังคับด้วย env `GAG_COOKIE_SECURE=1`
@@ -129,8 +134,11 @@ autosave (8s) ──► engine.Flush() (marshal ใต้ lock) ──► store.
 ### การบันทึก
 
 - ไฟล์: `backend/data/saves/<playerID>.json` เขียนแบบ atomic (`CreateTemp` → `Sync` → `Rename`)
+  แล้วสำรองรุ่นก่อนหน้าเป็น `<id>.json.bak` แบบ best-effort
+- ตอนโหลด: ไฟล์หลักเสียจะลอง `.bak` ก่อน; ถ้าใช้ได้จะ quarantine ไฟล์หลักเป็น `.corrupt-<unix>`
+  และตรวจว่า `id` ในไฟล์ตรงกับชื่อไฟล์ (ไฟล์ที่ซ้ำ/ชื่อผิดจะถูกข้ามพร้อม warning)
 - `newPlayer` ตั้งค่าเริ่มต้น: 120 เหรียญ, 8 แปลง, 3 ภารกิจ, 3 ออเดอร์, ตลาด = 1.0,
-  **ยังไม่มีบัวรดน้ำและสปริงเกอร์**
+  **บัวรดน้ำฟรีติดตัว**, ยังไม่มีสปริงเกอร์, revision = 1
 - อย่า commit ไฟล์ save (อยู่ใน `.gitignore`)
 
 ## โมเดลข้อมูล
@@ -141,6 +149,7 @@ Sprinkler { id, x, z }
 Player { id, createdAt, updatedAt, coins, level, xp, autoSell,
          plots[], inventory{plantId:units}, orders[], quests[],
          upgrades{fertilizer|market_license|seed_discount}, market{plantId:mult}, stats, seq,
+         revision, lastHelpAt,
          equipment{equipmentId:owned}, sprinklerStock, sprinklers[] }
 ```
 
@@ -148,11 +157,13 @@ Player { id, createdAt, updatedAt, coins, level, xp, autoSell,
 - `watered` ถูกรีเซ็ตเป็น `false` เมื่อ stage 1→2 และ 2→3 (ต้องรดน้ำใหม่)
 - `inventory` เก็บเป็น **จำนวนหน่วย** (ไม่ใช่เหรียญ) — ราคาคำนวณตอนขายด้วยตลาดปัจจุบัน
 - `market[plantId]` = ตัวคูณ 0.55–1.45 (ค่าเริ่มต้น 1) ใช้ทั้งราคาขายและรางวัลออเดอร์
-- `equipment` เก็บเฉพาะเครื่องมือที่ซื้อแล้ว (`watering_can`) ส่วนสปริงเกอร์แยกเป็น
+- `equipment` มี `watering_can` ฟรีตั้งแต่เริ่ม (save เก่าได้เพิ่มตอน normalize) ส่วนสปริงเกอร์แยกเป็น
   `sprinklerStock` (ยังไม่วาง) + `sprinklers[]` (วางแล้ว มีพิกัด x/z)
 - `State` (DTO) เพิ่ม: `xpToNext`, `unlockedPlots`, `maxPlots`, `plotCost`, `inventoryValue`,
-  `upgradeCosts`, `growthSpeed`, `sellBonus`, `seedDiscount`, `serverTime`,
+  `upgradeCosts`, `growthSpeed`, `sellBonus`, `seedDiscount`, `serverTime`, `revision`, `helpReady`,
   `equipment`, `sprinklerStock`, `sprinklers`, `sprinklerMax`
+- `stats` มี `watered` และ `produceSold` เพิ่มจากสถิติเดิม
+- `revision` ใช้กัน response เก่าทับ state ใหม่; `helpReady` = ขอเมล็ดฟรีได้ตอนนี้
 - `events[]` = ข้อความ toast จากเซิร์ฟเวอร์ (`success | error | info | reward | level`)
 - `FarmLayout` (bootstrap) = cols/rows/spacing/plotSize/originX/originZ/sprinklerRadius
   — ต้องตรงกับ `frontend/src/lib/scene/layout.ts` และ `crops.ts`
@@ -170,12 +181,14 @@ OpenAPI ไม่มี — สัญญาคือ struct ใน `types.go` �
 | ราคาอัปเกรด | `baseCost × 1.8^level` (`UpgradeCost`) |
 | ราคาต่อหน่วย | `sell / yield × market × sellBonus` (`UnitValue`) |
 | ราคาเก็บเกี่ยว | `sell × market × sellBonus × mutation` (`HarvestValue`) |
-| กลายพันธุ์ | ทองคำ ×3, ยักษ์ ×2 และ yield ×2 (`HarvestUnits`) |
+| กลายพันธุ์ | ทองคำ ×3, ยักษ์ ×2 และ yield ×2 (`HarvestUnits`) — ถ้าปิดขายอัตโนมัติ ทองคำจ่ายส่วนต่างเป็นเหรียญทันที |
 | แรงกดราคา | `market ×= 0.992^units`, ต่ำสุด 0.55 (`applyMarketPressure`) |
+| เงินสำรอง | ซื้ออัปเกรด/แปลง/อุปกรณ์ต้องเหลือ ≥ `MinSeedReserve` (10 💰) เว้นแต่มีพืช/ผลผลิตอยู่แล้ว |
+| ขอความช่วยเหลือ | `claim_help` ให้ 10 💰 เมื่อเงินหมดและไม่มีพืช/ผลผลิต คูลดาวน์ 300 วิ (`HelpCooldown`) |
 | ตลาดแกว่ง | mean-reversion 3%/วิ + noise, clamp 0.65–1.45 (`advanceMarket`) |
 | รางวัลออเดอร์ | `sell/yield × units × 1.75` + level×3 + 20, XP ตามเวลา (`rollOrder`) |
 | ภารกิจ | 4 ชนิด: harvest / earn / orders / plant (`rollQuest`) |
-| บัวรดน้ำ | 60 💰, `kind: tool`, มีได้ 1 ชิ้น, **ไม่มีแล้วรดน้ำไม่ได้** |
+| บัวรดน้ำ | ฟรีติดตัวตั้งแต่เริ่ม, `kind: tool`, มีได้ 1 ชิ้น, **ไม่มีแล้วรดน้ำไม่ได้** |
 | สปริงเกอร์ | 320 💰/ตัว, `kind: deployable`, สูงสุด 6 ตัว, รัศมี 4.2 ม. |
 | กฎวางสปริงเกอร์ | ในเขตรั้ว x ∈ [-9.1, 9.1], z ∈ [-7.7, 7.7]; ห่างกลางแปลง ≥ `PlotSize/2+0.2`; ห่างสปริงเกอร์อื่น ≥ 1.6 ม. |
 | สปริงเกอร์อัตโนมัติ | `sprinklerWater()` รดทุก tick ให้แปลงที่ยังไม่โตเต็มที่และยังไม่มีน้ำ |
@@ -204,8 +217,9 @@ frontend มี helper (`buyPrice`, `unitValue`, `harvestValue`) และกฎ
 4. `frontend/src/lib/game.svelte.ts` หรือ component/scene — เรียก `game.act({ type: ... })`
 
 action ที่มีอยู่: `plant`, `water`, `water_all`, `harvest`, `clear`, `sell`, `sell_all`,
-`fulfill_order`, `decline_order`, `buy_upgrade`, `unlock_plot`, `claim_quest`,
-`set_auto_sell`, `buy_equipment`, `place_sprinkler`, `pickup_sprinkler`
+`fulfill_order`, `decline_order`, `buy_upgrade`, `unlock_plot` (ส่ง `plot` = index ถัดไป),
+`claim_quest`, `claim_help`, `set_auto_sell`, `buy_equipment`, `place_sprinkler`,
+`pickup_sprinkler`
 
 ## Frontend
 

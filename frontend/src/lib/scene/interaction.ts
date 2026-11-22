@@ -289,15 +289,20 @@ index: info.index,
     }
 
     if (info.locked) {
+      const isNext = info.index === state.unlockedPlots
       return {
 kind: 'plot',
 index: info.index,
         icon: '🟫',
-        title: `ปลดล็อกแปลง ${formatNumber(state.plotCost)} 💰`,
-        detail: `แปลงที่ ${info.index + 1} · ยังไม่ได้เปิด`,
-        tone: 'action',
-        showKey: !coarsePointer,
-        actionable: true,
+        title: isNext
+          ? `ปลดล็อกแปลง ${formatNumber(state.plotCost)} 💰`
+          : 'แปลงนี้ยังไม่ถึงคิว',
+        detail: isNext
+          ? `แปลงที่ ${info.index + 1} · ยังไม่ได้เปิด`
+          : `แปลงถัดไปคือแปลงที่ ${state.unlockedPlots + 1}`,
+        tone: isNext ? 'action' : 'warn',
+        showKey: isNext && !coarsePointer,
+        actionable: isNext,
       }
     }
 
@@ -311,8 +316,8 @@ index: info.index,
 kind: 'plot',
 index: info.index,
           icon: '🚿',
-          title: 'ต้องซื้อบัวรดน้ำก่อน',
-          detail: 'ซื้อได้ที่ร้านอุปกรณ์ในตลาด',
+          title: 'ไม่พบบัวรดน้ำในกระเป๋า',
+          detail: 'ลองรีเฟรชหน้าเพื่อซิงก์ข้อมูลใหม่',
           tone: 'warn',
           showKey: false,
           actionable: false,
@@ -492,19 +497,30 @@ index: info.index,
       options.toast('info', 'เดินเข้าไปใกล้แปลงก่อนนะ', '🚶')
       return
     }
-    if (!beginAction()) return
 
     if (info.locked) {
-      options.act({ type: 'unlock_plot' })
+      if (info.index !== state.unlockedPlots) {
+        options.toast(
+          'info',
+          `แปลงนี้ยังไม่ถึงคิว — เปิดแปลงที่ ${state.unlockedPlots + 1} ก่อนนะ`,
+          '🔒',
+        )
+        return
+      }
+      if (!beginAction()) return
+      // backend อนุญาตให้เปิดได้เฉพาะแปลงถัดไปตามลำดับ
+      options.act({ type: 'unlock_plot', plot: state.unlockedPlots })
       return
     }
+
+    if (!beginAction()) return
 
     const plot = info.plot
     const tool = options.getTool()
 
     if (tool === 'water') {
       if (!options.hasEquipment('watering_can')) {
-        options.toast('info', 'ต้องซื้อบัวรดน้ำที่ร้านอุปกรณ์ก่อนนะ', '🚿')
+        options.toast('info', 'ไม่พบบัวรดน้ำ — ลองรีเฟรชหน้า', '🚿')
         return
       }
       if (!plot || !plot.plantId) {

@@ -6,6 +6,7 @@
   const seed = $derived(game.selectedSeed)
   const pending = $derived(game.pending > 0)
   const hasCan = $derived(game.hasEquipment('watering_can'))
+  const helpReady = $derived(state?.helpReady ?? false)
   const stock = $derived(state?.sprinklerStock ?? 0)
   const wetting = $derived(
     state ? state.plots.some((plot) => plot.plantId && plot.stage < 3 && !plot.watered) : false,
@@ -39,10 +40,14 @@
 
   function waterAll() {
     if (!hasCan) {
-      game.toast('info', 'ต้องซื้อบัวรดน้ำที่ร้านอุปกรณ์ก่อนนะ', '🚿')
+      game.toast('info', 'ไม่พบบัวรดน้ำ — ลองรีเฟรชหน้า', '🚿')
       return
     }
     void game.act({ type: 'water_all' })
+  }
+
+  function claimHelp() {
+    void game.act({ type: 'claim_help' })
   }
 </script>
 
@@ -118,6 +123,20 @@
       >
         <span class="slot-emoji">🚿</span>
         <span class="slot-label">รดทั้งสวน</span>
+      </button>
+    {/if}
+
+    {#if helpReady}
+      <button
+        type="button"
+        class="hot-slot help-slot"
+        aria-label="ขอเมล็ดฟรี"
+        title="เงินหมดแล้ว — ขอเมล็ดฟรีเพื่อเริ่มปลูกใหม่"
+        disabled={pending}
+        onclick={claimHelp}
+      >
+        <span class="slot-emoji">🌱</span>
+        <span class="slot-label">ขอเมล็ดฟรี</span>
       </button>
     {/if}
 
@@ -288,6 +307,23 @@
     background: linear-gradient(180deg, #e0f2fe, #bae6fd);
     border-color: #7dd3fc;
     color: #075985;
+  }
+
+  .help-slot {
+    background: linear-gradient(180deg, #fef9c3, #fde68a);
+    border-color: #facc15;
+    color: #713f12;
+    animation: help-pulse 2.2s ease-in-out infinite;
+  }
+
+  @keyframes help-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.4);
+    }
+    50% {
+      box-shadow: 0 0 0 5px rgba(250, 204, 21, 0);
+    }
   }
 
   .cancel-slot {

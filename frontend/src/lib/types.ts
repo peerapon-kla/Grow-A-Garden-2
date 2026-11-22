@@ -63,6 +63,8 @@ export interface Stats {
   harvested: number
   grown: number
   planted: number
+  watered: number
+  produceSold: number
   coinsEarned: number
   ordersDone: number
   mutations: number
@@ -125,6 +127,10 @@ export interface GameState {
   seedDiscount: number
   stats: Stats
   serverTime: number
+  /** เพิ่มขึ้นทุกครั้งที่ state เปลี่ยน — ใช้ตัดสิน state เก่าที่มาช้า */
+  revision: number
+  /** ผู้เล่นเงินหมดและไม่มีพืช/ผลผลิต — แสดงปุ่มขอเมล็ดฟรี */
+  helpReady: boolean
   equipment: Record<string, boolean>
   sprinklerStock: number
   sprinklers: Sprinkler[]
@@ -147,6 +153,10 @@ export interface GameConfig {
   orderSlots: number
   questSlots: number
   orderTTL: number
+  /** เงินขั้นต่ำที่ต้องเหลือไว้ซื้อเมล็ดก่อนซื้อของถาวร */
+  minSeedReserve: number
+  /** คูลดาวน์ของปุ่มขอเมล็ดฟรี (วินาที) */
+  helpCooldown: number
 }
 
 export interface Bootstrap {
@@ -184,8 +194,9 @@ export type Action =
   | { type: 'fulfill_order'; orderId: string }
   | { type: 'decline_order'; orderId: string }
   | { type: 'buy_upgrade'; upgrade: string }
-  | { type: 'unlock_plot' }
+  | { type: 'unlock_plot'; plot: number }
   | { type: 'claim_quest'; questId: string }
+  | { type: 'claim_help' }
   | { type: 'set_auto_sell'; value: boolean }
   | { type: 'buy_equipment'; equipment: string }
   | { type: 'place_sprinkler'; x: number; z: number }

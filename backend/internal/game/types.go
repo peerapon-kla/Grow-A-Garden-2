@@ -11,11 +11,20 @@ const (
 	OrderTTL    = 180 // วินาที
 	MaxTickStep = 1.0 // วินาที
 
+	// เพดานผู้เล่นในหน่วยความจำ — กันการสร้างผู้เล่นใหม่ไม่จำกัดจาก request ที่ไม่มีคุกกี้
+	MaxPlayers = 1000
+	// จำนวน tick สูงสุดที่ชดเชยได้ในครั้งเดียวเมื่อ game loop มาช้า
+	MaxTickSteps = 10
+	// เงินสำรองขั้นต่ำไว้ซื้อเมล็ดที่ถูกที่สุด — กันผู้เล่นเหลือ 0 แล้วติดตาย
+	MinSeedReserve = 10
+	// คูลดาวน์ของปุ่มขอเมล็ดฟรี (วินาที)
+	HelpCooldown = 300
+
 	GoldenChance = 0.055 // โอกาสกลายพันธุ์ทองคำ
 	GiantChance  = 0.035 // โอกาสกลายพันธุ์ยักษ์
 
 	// รุ่นโครงสร้างของไฟล์ save — เพิ่มเลขเมื่อรูปแบบข้อมูลต้องการ migration
-	CurrentSchemaVersion = 1
+	CurrentSchemaVersion = 2
 )
 
 // ค่าคงที่ของระบบอุปกรณ์และผังสวน
@@ -122,6 +131,8 @@ type Stats struct {
 	Harvested   int `json:"harvested"`
 	Grown       int `json:"grown"`
 	Planted     int `json:"planted"`
+	Watered     int `json:"watered"`
+	ProduceSold int `json:"produceSold"`
 	CoinsEarned int `json:"coinsEarned"`
 	OrdersDone  int `json:"ordersDone"`
 	Mutations   int `json:"mutations"`
@@ -147,6 +158,10 @@ type Player struct {
 	Market        map[string]float64 `json:"market"`   // plantId -> ตัวคูณราคา
 	Stats         Stats              `json:"stats"`
 	Seq           int64              `json:"seq"` // ตัวนับสำหรับสร้าง id
+	// Revision เพิ่มขึ้นทุกครั้งที่ state เปลี่ยน — client ใช้ตัดสิน state เก่าที่มาช้า
+	Revision int64 `json:"revision"`
+	// LastHelpAt เวลาที่กดขอเมล็ดฟรีครั้งล่าสุด (unix วินาที)
+	LastHelpAt int64 `json:"lastHelpAt,omitempty"`
 
 	Equipment      map[string]bool `json:"equipment"`      // equipmentId -> ครอบครองแล้ว
 	SprinklerStock int             `json:"sprinklerStock"` // สปริงเกอร์ที่ยังไม่วาง
@@ -178,6 +193,8 @@ type State struct {
 	SeedDiscount   float64            `json:"seedDiscount"`
 	Stats          Stats              `json:"stats"`
 	ServerTime     int64              `json:"serverTime"`
+	Revision       int64              `json:"revision"`
+	HelpReady      bool               `json:"helpReady"`
 
 	Equipment      map[string]bool `json:"equipment"`
 	SprinklerStock int             `json:"sprinklerStock"`

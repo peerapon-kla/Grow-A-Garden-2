@@ -74,24 +74,32 @@ func minF(a, b float64) float64 {
 	return b
 }
 
-// withRateLimit จำกัดคำขอต่อผู้เล่น (fallback เป็น IP เมื่อยังไม่มีคุกกี้)
+// withRateLimit จำกัดคำขอต่อ IP และต่อผู้เล่น
+// ต้องตรวจ IP ก่อนเสมอ เพราะ middleware withPlayerID ออก player id ใหม่ให้คำขอที่ไม่มีคุกกี้
 func (s *Server) withRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key := playerID(r)
-		if key == "" {
-			host, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				host = r.RemoteAddr
-			}
-			key = "ip:" + host
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			host = r.RemoteAddr
 		}
-		if !s.limiter.allow(key, time.Now()) {
-			w.Header().Set("Retry-After", "1")
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{
-				"error": "ส่งคำขอถี่เกินไป — รอสักครู่แล้วลองใหม่",
-			})
+		if host == "" {
+			host = "unknown"
+		}
+		if !s.limiter.allow("ip:"+host, time.Now()) {
+			writeRateLimited(w)
+			return
+		}
+		if id := playerID(r); id != "" && !s.limiter.allow("player:"+id, time.Now()) {
+			writeRateLimited(w)
 			return
 		}
 		next.ServeHTTP(w, r)
+	})
+}
+
+func writeRateLimited(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "1")
+	writeJSON(w, http.StatusTooManyRequests, map[string]string{
+		"error": "ส่งคำขอถี่เกินไป — รอสักครู่แล้วลองใหม่",
 	})
 }

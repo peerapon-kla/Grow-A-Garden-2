@@ -3,7 +3,6 @@
   import { formatNumber } from '../format'
 
   const state = $derived(game.state)
-  const can = $derived(game.equipmentDef('watering_can'))
   const sprinkler = $derived(game.equipmentDef('sprinkler'))
   const hasCan = $derived(game.hasEquipment('watering_can'))
 
@@ -35,13 +34,13 @@
       <div class="warn-box" role="alert">
         <span class="warn-icon">🚿</span>
         <div>
-          <strong>ยังไม่มีบัวรดน้ำ — รดน้ำไม่ได้จนกว่าจะซื้อ</strong>
-          <span>ซื้อได้ที่การ์ดด้านล่างในราคา {formatNumber(can?.price ?? 60)} 💰</span>
+          <strong>ไม่พบบัวรดน้ำในกระเป๋า</strong>
+          <span>กดปุ่มด้านล่างเพื่อรับฟรี หรือรีเฟรชหน้าแล้วลองใหม่</span>
         </div>
       </div>
     {/if}
 
-    <div class="hint-box">💡 อุปกรณ์ซื้อครั้งเดียวใช้ได้ตลอด สปริงเกอร์วางซ้ำได้สูงสุด {maxSprinklers} ตัว</div>
+    <div class="hint-box">💡 บัวรดน้ำมีติดตัวฟรีตั้งแต่เริ่มเกม • อุปกรณ์ซื้อครั้งเดียวใช้ได้ตลอด • สปริงเกอร์วางซ้ำได้สูงสุด {maxSprinklers} ตัว</div>
 
     {#each game.equipmentDefs as def (def.id)}
       {#if def.id === 'watering_can'}
@@ -63,10 +62,10 @@
             <button
               type="button"
               class="btn btn-sm btn-gold"
-              disabled={!game.canAfford(def.price) || game.pending > 0}
+              disabled={game.pending > 0}
               onclick={() => buy(def.id)}
             >
-              ซื้อ {formatNumber(def.price)} 💰
+              รับฟรี
             </button>
           {/if}
         </div>
@@ -93,7 +92,7 @@
                 class="btn btn-sm btn-gold"
                 disabled={
                   totalSprinklers >= maxSprinklers ||
-                  !game.canAfford(def.price) ||
+                  !game.canSpend(def.price) ||
                   game.pending > 0
                 }
                 onclick={() => buy(def.id)}
@@ -121,7 +120,7 @@
           <button
             type="button"
             class="btn btn-sm btn-gold"
-            disabled={!game.canAfford(def.price) || game.pending > 0}
+            disabled={!game.canSpend(def.price) || game.pending > 0}
             onclick={() => buy(def.id)}
           >
             ซื้อ {formatNumber(def.price)} 💰

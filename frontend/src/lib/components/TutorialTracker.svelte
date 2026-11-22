@@ -2,8 +2,8 @@
   import { game } from '../game.svelte'
 
   const steps = [
-    { title: 'ซื้อบัวรดน้ำที่ร้านอุปกรณ์ 🚿', icon: '🚿' },
-    { title: 'ซื้อเมล็ดที่ร้านเมล็ดพันธุ์แล้วปลูกในสวน 🌱', icon: '🌱' },
+    { title: 'ไปเลือกเมล็ดที่ร้านเมล็ดพันธุ์ในตลาด 🌱', icon: '🛒' },
+    { title: 'เดินกลับมาแตะแปลงว่างเพื่อปลูกเมล็ด 🌱', icon: '🌱' },
     { title: 'รดน้ำให้โต แล้วเก็บเกี่ยวผลผลิต 🧺', icon: '🧺' },
     { title: 'ขายผลผลิตที่แผงขายผลผลิต ⚖️', icon: '⚖️' },
   ] as const
@@ -14,8 +14,8 @@
   const done = $derived.by(() => {
     const state = game.state
     return [
-      game.hasEquipment('watering_can'),
-      (state?.stats.planted ?? 0) > 0 || !!game.selectedSeed,
+      !!game.selectedSeed,
+      (state?.stats.planted ?? 0) > 0,
       (state?.stats.harvested ?? 0) > 0,
       (state?.stats.coinsEarned ?? 0) > 0,
     ]

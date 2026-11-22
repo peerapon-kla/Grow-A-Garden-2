@@ -20,7 +20,8 @@ const (
 	cookieName = "gag_player"
 	maxBody    = 8 << 10 // 8KB
 
-	// จำกัดคำขอต่อผู้เล่น: 25 ครั้ง/วินาที เก็บได้สูงสุด 50 (พอสำหรับ polling 1 วิ/ครั้ง + action)
+	// จำกัดคำขอต่อ IP และต่อผู้เล่น: 25 ครั้ง/วินาที เก็บได้สูงสุด 50
+	// (พอสำหรับ polling 1 วิ/ครั้ง + action) — ตรวจ IP ก่อนเพื่อกันการหมุนคุกกี้ใหม่
 	ratePerSecond = 25
 	rateBurst     = 50
 )
@@ -81,7 +82,11 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	id := playerID(r)
-	state, _ := s.engine.Snapshot(id)
+	state, ok := s.engine.Snapshot(id)
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง"})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"player":    state,
 		"plants":    catalog.All(),
@@ -98,18 +103,24 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 			SprinklerRadius: game.SprinklerRadius,
 		},
 		"config": map[string]any{
-			"maxPlots":   game.MaxPlots,
-			"startPlots": game.StartPlots,
-			"levelCap":   game.MaxLevel,
-			"orderSlots": game.OrderSlots,
-			"questSlots": game.QuestSlots,
-			"orderTTL":   game.OrderTTL,
+			"maxPlots":       game.MaxPlots,
+			"startPlots":     game.StartPlots,
+			"levelCap":       game.MaxLevel,
+			"orderSlots":     game.OrderSlots,
+			"questSlots":     game.QuestSlots,
+			"orderTTL":       game.OrderTTL,
+			"minSeedReserve": game.MinSeedReserve,
+			"helpCooldown":   game.HelpCooldown,
 		},
 	})
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
-	state, _ := s.engine.Snapshot(playerID(r))
+	state, ok := s.engine.Snapshot(playerID(r))
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง"})
+		return
+	}
 	writeJSON(w, http.StatusOK, state)
 }
 
@@ -122,11 +133,19 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := s.engine.Do(playerID(r), action)
+	if !result.Ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง"})
+		return
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleReset(w http.ResponseWriter, r *http.Request) {
 	result := s.engine.Reset(playerID(r))
+	if !result.Ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง"})
+		return
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
@@ -273,8 +292,8 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 func newPlayerID() string {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
-		// แทบไม่เกิดขึ้น — ถ้าเกิดขึ้นให้ใช้เวลานับ nanoseconds แทน
-		return strings.Repeat("0", 8) + time.Now().Format("150405.000000000")
+		// แทบไม่เกิดขึ้น — ใช้เวลา nanosecond ที่เป็นตัวเลขล้วนแทน (ต้องผ่าน validID)
+		return strings.Repeat("0", 8) + time.Now().Format("150405000000000")
 	}
 	return hex.EncodeToString(buf)
 }

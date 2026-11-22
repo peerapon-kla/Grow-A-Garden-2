@@ -16,18 +16,19 @@ func newTestEngine() (*Engine, *Player) {
 	return e, e.GetOrCreate(testPlayerID)
 }
 
-// buyWateringCan ซื้อบัวรดน้ำให้ผู้เล่นในเทสต์ (ต้องมีก่อนจึงจะรดน้ำได้)
+// buyWateringCan ตรวจว่าผู้เล่นมีบัวรดน้ำ (ของฟรีติดตัวตั้งแต่เริ่มเกม)
+// เก็บชื่อเดิมไว้เพื่อให้เทสต์เดิมเรียกได้โดยไม่ต้องแก้ทุกจุด
 func buyWateringCan(t *testing.T, e *Engine, p *Player) {
 	t.Helper()
-	if p.Coins < 60 {
-		p.Coins = 60
-	}
-	result := e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "watering_can"})
-	if len(result.Events) == 0 || result.Events[0].Kind != "success" {
-		t.Fatalf("ซื้อบัวรดน้ำไม่สำเร็จ: %+v", result.Events)
-	}
 	if !p.OwnsEquipment("watering_can") {
-		t.Fatalf("ควรมีบัวรดน้ำหลังซื้อ")
+		t.Fatalf("ผู้เล่นควรมีบัวรดน้ำฟรีตั้งแต่เริ่ม")
+	}
+}
+
+// flushAndCommit เรียก Flush แล้ว Commit ทุกไฟล์ เหมือน autosave ที่เขียนสำเร็จ
+func flushAndCommit(e *Engine) {
+	for _, save := range e.Flush() {
+		e.Commit(save.ID, save.Revision)
 	}
 }
 
@@ -58,6 +59,15 @@ func TestNewPlayerDefaults(t *testing.T) {
 		if plant != 1 {
 			t.Fatalf("ตัวคูณตลาดเริ่มต้นควรเป็น 1")
 		}
+	}
+	if !p.OwnsEquipment("watering_can") {
+		t.Fatalf("ผู้เล่นใหม่ต้องมีบัวรดน้ำฟรีติดตัว")
+	}
+	if p.Revision < 1 {
+		t.Fatalf("ผู้เล่นใหม่ต้องมี revision เริ่มต้น (ได้ %d)", p.Revision)
+	}
+	if p.LastHelpAt != 0 {
+		t.Fatalf("ผู้เล่นใหม่ต้องยังไม่เคยกดขอเมล็ดฟรี")
 	}
 }
 
@@ -137,6 +147,43 @@ func TestHarvestWithAutoSell(t *testing.T) {
 	}
 	if len(p.Inventory) != 0 {
 		t.Fatalf("ขายอัตโนมัติไม่ควรเหลือของในโกดัง")
+	}
+}
+
+func TestHarvestGoldenPaysBonusWithAutoSellOff(t *testing.T) {
+	e, p := newTestEngine()
+	p.AutoSell = false
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	p.Plots[0].Stage = StageMature
+	p.Plots[0].Mutation = MutationGolden
+	coinsBefore := p.Coins
+
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+
+	// ผักบุ้งขาย 20 → ทองคำมูลค่า 60, เก็บของ 1 หน่วย และได้โบนัสส่วนต่าง 40 ทันที
+	if p.Inventory["morning_glory"] != 1 {
+		t.Fatalf("ควรเก็บผลผลิตปกติ 1 หน่วยเข้าโกดัง (ได้ %d)", p.Inventory["morning_glory"])
+	}
+	if p.Coins != coinsBefore+40 {
+		t.Fatalf("โบนัสทองคำควรเป็น +40 (ก่อน %d หลัง %d)", coinsBefore, p.Coins)
+	}
+}
+
+func TestHarvestGiantDoublesUnitsWithoutBonus(t *testing.T) {
+	e, p := newTestEngine()
+	p.AutoSell = false
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	p.Plots[0].Stage = StageMature
+	p.Plots[0].Mutation = MutationGiant
+	coinsBefore := p.Coins
+
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+
+	if p.Inventory["morning_glory"] != 2 {
+		t.Fatalf("ยักษ์ควรได้ผลผลิต 2 หน่วย (ได้ %d)", p.Inventory["morning_glory"])
+	}
+	if p.Coins != coinsBefore {
+		t.Fatalf("ยักษ์ไม่ควรจ่ายโบนัสเหรียญซ้ำ (coins %d → %d)", coinsBefore, p.Coins)
 	}
 }
 
@@ -275,13 +322,130 @@ func TestUnlockPlot(t *testing.T) {
 	p.Coins = 10_000
 	before := len(p.Plots)
 
-	e.Do(p.ID, Action{Type: "unlock_plot"})
+	e.Do(p.ID, Action{Type: "unlock_plot", Plot: before})
 
 	if len(p.Plots) != before+1 {
 		t.Fatalf("จำนวนแปลง = %d, ต้องการ %d", len(p.Plots), before+1)
 	}
 	if p.Coins >= 10_000 {
 		t.Fatalf("ควรถูกหักเหรียญจากการเปิดแปลง")
+	}
+}
+
+func TestUnlockPlotRejectsWrongIndex(t *testing.T) {
+	e, p := newTestEngine()
+	p.Coins = 10_000
+	before := len(p.Plots)
+
+	result := e.Do(p.ID, Action{Type: "unlock_plot", Plot: before + 3})
+	if len(result.Events) == 0 || result.Events[0].Kind != "error" {
+		t.Fatalf("เปิดแปลงผิดคิวควรถูกปฏิเสธ: %+v", result.Events)
+	}
+	if len(p.Plots) != before || p.Coins != 10_000 {
+		t.Fatalf("คำสั่งที่ผิดไม่ควรเปลี่ยนจำนวนแปลงหรือเหรียญ")
+	}
+}
+
+func TestClaimHelpOnlyWhenStuck(t *testing.T) {
+	e, p := newTestEngine()
+	now := p.UpdatedAt
+
+	// มีเงินเกินสำรอง → ขอไม่ได้
+	result := e.Do(p.ID, Action{Type: "claim_help"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "info" {
+		t.Fatalf("มีเงินอยู่ควรได้ event info: %+v", result.Events)
+	}
+	if p.Coins != StartCoins {
+		t.Fatalf("ไม่ควรได้เมล็ดฟรีเมื่อยังมีเงิน")
+	}
+
+	// เงินหมดและไม่มีพืช/ของ → ขอได้
+	p.Coins = 0
+	result = e.Do(p.ID, Action{Type: "claim_help"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "success" {
+		t.Fatalf("ผู้เล่นติดตายควรขอเมล็ดฟรีได้: %+v", result.Events)
+	}
+	if p.Coins != MinSeedReserve {
+		t.Fatalf("ควรได้เงินสำรอง %d (ได้ %d)", MinSeedReserve, p.Coins)
+	}
+	if p.LastHelpAt != now {
+		t.Fatalf("ควรบันทึกเวลาขอความช่วยเหลือ (%d, ต้องการ %d)", p.LastHelpAt, now)
+	}
+
+	// ใช้เงินหมดอีกครั้งทันที → ติดคูลดาวน์
+	p.Coins = 0
+	result = e.Do(p.ID, Action{Type: "claim_help"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "error" {
+		t.Fatalf("ขอซ้ำทันทีควรติดคูลดาวน์: %+v", result.Events)
+	}
+	if p.Coins != 0 {
+		t.Fatalf("ติดคูลดาวน์ไม่ควรได้เงิน")
+	}
+
+	// มีพืชอยู่ในแปลง → ไม่ถือว่าติดตาย
+	p.Coins = 0
+	p.LastHelpAt = 0
+	p.Plots[0] = Plot{PlantID: "morning_glory", Stage: StageSeed}
+	result = e.Do(p.ID, Action{Type: "claim_help"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "error" {
+		t.Fatalf("ยังมีพืชอยู่ควรขอเมล็ดฟรีไม่ได้: %+v", result.Events)
+	}
+}
+
+func TestHelpReadyInState(t *testing.T) {
+	e, p := newTestEngine()
+	state, _ := e.Snapshot(p.ID)
+	if state.HelpReady {
+		t.Fatalf("ผู้เล่นมีเงินเริ่มต้นไม่ควรเห็นปุ่มขอเมล็ดฟรีพร้อมใช้")
+	}
+
+	p.Coins = 0
+	p.LastHelpAt = 0
+	state, _ = e.Snapshot(p.ID)
+	if !state.HelpReady {
+		t.Fatalf("ผู้เล่นเงินหมดและไม่มีพืชควรเห็นปุ่มขอเมล็ดฟรี")
+	}
+}
+
+func TestSpendingMustKeepSeedReserve(t *testing.T) {
+	e, p := newTestEngine()
+	p.Coins = 320 // เท่าราคาสปริงเกอร์พอดี
+
+	result := e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "sprinkler"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "error" {
+		t.Fatalf("ซื้อจนหมดไม่เหลือเงินซื้อเมล็ดควรถูกปฏิเสธ: %+v", result.Events)
+	}
+	if p.Coins != 320 || p.SprinklerStock != 0 {
+		t.Fatalf("คำสั่งที่ถูกปฏิเสธไม่ควรหักเหรียญหรือเพิ่มของ")
+	}
+
+	// มีพืชอยู่ในสวน → ไม่ต้องกันเงินสำรอง
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	p.Coins = 320
+	result = e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "sprinkler"})
+	if len(result.Events) == 0 || result.Events[0].Kind != "success" {
+		t.Fatalf("มีพืชอยู่ควรซื้อได้แม้เหลือ 0: %+v", result.Events)
+	}
+	if p.SprinklerStock != 1 {
+		t.Fatalf("ควรได้สปริงเกอร์ 1 ตัว")
+	}
+}
+
+func TestPlayerCapRejectsNewPlayers(t *testing.T) {
+	e, _ := newTestEngine()
+	e.maxPlayers = 1
+
+	if _, ok := e.Snapshot("ffffffffffffffffffffffffffffffff"); ok {
+		t.Fatalf("ผู้เล่นใหม่ควรถูกปฏิเสธเมื่อเซิร์ฟเวอร์เต็ม")
+	}
+	if result := e.Do("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", Action{Type: "claim_help"}); result.Ok {
+		t.Fatalf("action ของผู้เล่นใหม่ควรถูกปฏิเสธเมื่อเต็ม")
+	}
+	if result := e.Reset("dddddddddddddddddddddddddddddddd"); result.Ok {
+		t.Fatalf("reset ของผู้เล่นใหม่ควรถูกปฏิเสธเมื่อเต็ม")
+	}
+	if e.Count() != 1 {
+		t.Fatalf("จำนวนผู้เล่นต้องคงที่ (ได้ %d)", e.Count())
 	}
 }
 
@@ -364,32 +528,54 @@ func TestOfflineProgressOnLoad(t *testing.T) {
 	}
 }
 
-func TestFlushReturnsJSONAndClearsDirty(t *testing.T) {
+func TestFlushReturnsJSONAndCommitClearsDirty(t *testing.T) {
 	e, p := newTestEngine()
 
-	dirty := e.Flush()
-	raw, ok := dirty[p.ID]
-	if !ok {
-		t.Fatalf("Flush ควรคืนข้อมูลของผู้เล่นที่ถูกแก้ไข")
+	pending := e.Flush()
+	if len(pending) != 1 || pending[0].ID != p.ID {
+		t.Fatalf("Flush ควรคืนข้อมูลของผู้เล่นที่ถูกแก้ไข (ได้ %+v)", pending)
+	}
+	save := pending[0]
+	if save.Revision != p.Revision {
+		t.Fatalf("revision ใน save = %d, ต้องการ %d", save.Revision, p.Revision)
 	}
 
 	var decoded Player
-	if err := json.Unmarshal(raw, &decoded); err != nil {
+	if err := json.Unmarshal(save.Raw, &decoded); err != nil {
 		t.Fatalf("ข้อมูลที่ Flush ควรเป็น JSON ที่ถูกต้อง: %v", err)
 	}
 	if decoded.ID != p.ID || decoded.Coins != p.Coins {
 		t.Fatalf("ข้อมูลที่ Flush ไม่ตรงกับผู้เล่น")
 	}
 
+	// ยังไม่ Commit → ต้องยัง dirty
+	if len(e.Flush()) != 1 {
+		t.Fatalf("ก่อน Commit ข้อมูลต้องยังค้างให้บันทึก")
+	}
+	e.Commit(p.ID, save.Revision)
 	if len(e.Flush()) != 0 {
-		t.Fatalf("Flush ครั้งถัดไปไม่ควรมีข้อมูลค้าง")
+		t.Fatalf("หลัง Commit ต้องไม่มีข้อมูลค้าง")
 	}
 
-	// การกระทำใหม่ต้องทำให้ dirty อีกครั้ง
-	buyWateringCan(t, e, p)
-	e.Do(p.ID, Action{Type: "water_all"})
+	// action ใหม่ต้องทำให้ dirty และ revision เพิ่ม
+	revisionBefore := p.Revision
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	if p.Revision <= revisionBefore {
+		t.Fatalf("action ต้องเพิ่ม revision (ก่อน %d หลัง %d)", revisionBefore, p.Revision)
+	}
+	pending = e.Flush()
+	if len(pending) != 1 {
+		t.Fatalf("หลังมี action ควรมีข้อมูลให้บันทึกอีกครั้ง (ได้ %d)", len(pending))
+	}
+
+	// Commit ด้วย revision เก่าต้องไม่ล้าง dirty (state ใหม่กว่ารอบที่เขียน)
+	e.Commit(p.ID, save.Revision)
 	if len(e.Flush()) != 1 {
-		t.Fatalf("หลังมี action ควรมีข้อมูลให้บันทึกอีกครั้ง")
+		t.Fatalf("Commit revision เก่าต้องไม่ล้าง dirty")
+	}
+	e.Commit(p.ID, pending[0].Revision)
+	if len(e.Flush()) != 0 {
+		t.Fatalf("Commit revision ล่าสุดต้องล้าง dirty")
 	}
 }
 
@@ -399,6 +585,8 @@ func TestWaterRequiresWateringCan(t *testing.T) {
 	e, p := newTestEngine()
 	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
 
+	// สถานะผิดปกติ (save ถูกแก้มือให้ไม่มีบัว) ต้องยังรดน้ำไม่ได้
+	delete(p.Equipment, "watering_can")
 	for _, action := range []Action{
 		{Type: "water", Plot: 0},
 		{Type: "water_all"},
@@ -413,33 +601,31 @@ func TestWaterRequiresWateringCan(t *testing.T) {
 	}
 }
 
-func TestBuyWateringCanOnceAndWater(t *testing.T) {
+func TestWateringCanIsFreeFromStart(t *testing.T) {
 	e, p := newTestEngine()
 	coinsBefore := p.Coins
 
-	e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "watering_can"})
-	if p.Coins != coinsBefore-60 {
-		t.Fatalf("เหรียญหลังซื้อบัว = %d, ต้องการ %d", p.Coins, coinsBefore-60)
-	}
 	if !p.OwnsEquipment("watering_can") {
-		t.Fatalf("ควรมีบัวรดน้ำ")
+		t.Fatalf("ผู้เล่นใหม่ต้องมีบัวรดน้ำ")
 	}
 
-	// ซื้อซ้ำต้องไม่เสียเหรียญ
-	coinsAfterFirst := p.Coins
+	// ซื้อซ้ำต้องไม่เสียเหรียญ และได้ event info
 	result := e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "watering_can"})
-	if p.Coins != coinsAfterFirst {
-		t.Fatalf("ซื้อบัวซ้ำไม่ควรเสียเหรียญ (ก่อน %d หลัง %d)", coinsAfterFirst, p.Coins)
+	if p.Coins != coinsBefore {
+		t.Fatalf("บัวรดน้ำต้องฟรี (ก่อน %d หลัง %d)", coinsBefore, p.Coins)
 	}
 	if len(result.Events) == 0 || result.Events[0].Kind != "info" {
-		t.Fatalf("ซื้อซ้ำควรได้ event info: %+v", result.Events)
+		t.Fatalf("ซื้อบัวที่มีอยู่แล้วควรได้ event info: %+v", result.Events)
 	}
 
-	// มีบัวแล้วรดน้ำได้
+	// รดน้ำได้ทันทีโดยไม่ต้องซื้ออะไร
 	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
 	e.Do(p.ID, Action{Type: "water", Plot: 0})
 	if !p.Plots[0].Watered {
 		t.Fatalf("มีบัวรดน้ำแล้วแต่รดน้ำไม่ได้")
+	}
+	if p.Stats.Watered != 1 {
+		t.Fatalf("สถิติรดน้ำ = %d, ต้องการ 1", p.Stats.Watered)
 	}
 }
 
@@ -677,21 +863,21 @@ func TestLoadLegacySaveWithoutEquipment(t *testing.T) {
 	p := e.players[testPlayerID]
 
 	if p.Equipment == nil {
-		t.Fatalf("save เก่าต้องได้ Equipment เป็น map ว่าง ไม่ใช่ nil")
+		t.Fatalf("save เก่าต้องได้ Equipment เป็น map ไม่ใช่ nil")
 	}
-	if len(p.Equipment) != 0 {
-		t.Fatalf("save เก่าไม่ควรได้บัวรดน้ำแถม (ได้ %v)", p.Equipment)
+	if !p.OwnsEquipment("watering_can") {
+		t.Fatalf("save เก่าต้องได้บัวรดน้ำฟรีเพื่อกัน softlock")
 	}
-	if p.OwnsEquipment("watering_can") {
-		t.Fatalf("save เก่าต้องยังไม่มีบัวรดน้ำ")
+	if len(p.Equipment) != 1 {
+		t.Fatalf("save เก่าควรมีเฉพาะบัวรดน้ำ (ได้ %v)", p.Equipment)
 	}
 	if p.SprinklerTotal() != 0 {
 		t.Fatalf("save เก่าไม่ควรมีสปริงเกอร์")
 	}
 
 	state, _ := e.Snapshot(testPlayerID)
-	if state.Equipment == nil || len(state.Equipment) != 0 {
-		t.Fatalf("state ต้องมี equipment เป็น map ว่าง")
+	if state.Equipment == nil || !state.Equipment["watering_can"] {
+		t.Fatalf("state ต้องมี equipment พร้อมบัวรดน้ำ")
 	}
 	if state.SprinklerMax != SprinklerMax {
 		t.Fatalf("state ต้องส่ง sprinklerMax = %d", SprinklerMax)
@@ -749,13 +935,12 @@ func TestNormalizeReclaimsInvalidSprinklers(t *testing.T) {
 // ไม่เคยถูกเขียนลงดิสก์ถ้าผู้เล่นไม่ทำ action)
 func TestTickMarksDirty(t *testing.T) {
 	e, p := newTestEngine()
-	buyWateringCan(t, e, p)
 
 	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
 	e.Do(p.ID, Action{Type: "water", Plot: 0})
 
 	// ล้างธง dirty ที่เกิดจาก action จนหมดก่อน — เหลือแต่ผลของ Tick เท่านั้น
-	e.Flush() // เรียกครั้งแรกเพื่อเคลียร์ผลจาก action
+	flushAndCommit(e)
 	if out := e.Flush(); len(out) != 0 {
 		t.Fatalf("ก่อน Tick ต้องไม่มีข้อมูลค้าง (ได้ %d)", len(out))
 	}
@@ -763,17 +948,34 @@ func TestTickMarksDirty(t *testing.T) {
 	e.Tick()
 
 	out := e.Flush()
-	raw, ok := out[p.ID]
-	if !ok {
+	if len(out) != 1 || out[0].ID != p.ID {
 		t.Fatalf("Tick ที่พืชกำลังโตต้อง mark dirty เพื่อให้ autosave เขียนลงดิสก์")
 	}
 
 	var saved Player
-	if err := json.Unmarshal(raw, &saved); err != nil {
+	if err := json.Unmarshal(out[0].Raw, &saved); err != nil {
 		t.Fatalf("ข้อมูลที่ Flush ต้องเป็น JSON ที่ถูกต้อง: %v", err)
 	}
 	if saved.Plots[0].Progress <= 0 {
 		t.Fatalf("ข้อมูลที่บันทึกต้องมีความคืบหน้าการเติบโต (progress = %v)", saved.Plots[0].Progress)
+	}
+}
+
+func TestTickCompensatesElapsedTime(t *testing.T) {
+	e, p := newTestEngine()
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "morning_glory"})
+	e.Do(p.ID, Action{Type: "water", Plot: 0})
+
+	base := time.Unix(1_700_000_000, 0)
+	e.now = func() time.Time { return base }
+	e.lastTick = base
+
+	// game loop มาช้า 3 วินาที → ต้องเดิน 3 step ในครั้งเดียว
+	e.now = func() time.Time { return base.Add(3 * time.Second) }
+	e.Tick()
+
+	if p.Plots[0].Progress != 3 {
+		t.Fatalf("Tick ต้องชดเชย 3 วินาที (progress = %v)", p.Plots[0].Progress)
 	}
 }
 

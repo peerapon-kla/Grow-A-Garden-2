@@ -123,18 +123,21 @@ func withStatic(apiHandler http.Handler, dir string) http.Handler {
 	})
 }
 
-// flush เขียนผู้เล่นที่ถูกแก้ไขลงดิสก์
+// flush เขียนผู้เล่นที่ถูกแก้ไขลงดิสก์ แล้ว commit เฉพาะ revision ที่เขียนสำเร็จ
 func flush(engine *game.Engine, st *store.Store) {
-	dirty := engine.Flush()
-	if len(dirty) == 0 {
+	pending := engine.Flush()
+	if len(pending) == 0 {
 		return
 	}
 	saved := 0
-	for id, raw := range dirty {
-		if err := st.SaveRaw(id, raw); err != nil {
-			slog.Error("บันทึกผู้เล่นไม่สำเร็จ", "player", id, "error", err)
+	for _, save := range pending {
+		if err := st.SaveRaw(save.ID, save.Raw); err != nil {
+			slog.Error("บันทึกผู้เล่นไม่สำเร็จ", "player", save.ID, "error", err)
 			continue
 		}
+		// ถ้า state เปลี่ยนระหว่างเขียน (revision ใหม่) Commit จะไม่ล้าง dirty
+		// ทำให้ autosave รอบหน้าบันทึกข้อมูลล่าสุดอีกครั้ง
+		engine.Commit(save.ID, save.Revision)
 		saved++
 	}
 	if saved > 0 {

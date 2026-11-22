@@ -63,6 +63,8 @@ class GameStore {
   private pollTimer: number | null = null
   private clockTimer: number | null = null
   private actionChain: Promise<void> = Promise.resolve()
+  private refreshing = false
+  private resetting = false
 
   // --- getters ---
   get ready(): boolean {
@@ -109,6 +111,16 @@ class GameStore {
   }
 
   applyState(state: GameState): void {
+    const current = this.state
+    // กัน response เก่ามาทับ state ใหม่: revision ต่ำกว่าและเวลเซิร์ฟเวอร์ไม่ใหม่กว่า
+    // (ถ้า serverTime ใหม่กว่าแปลว่าเซิร์ฟเวอร์เพิ่งรีสตาร์ท/reload save — ยอมรับได้)
+    if (
+      current &&
+      state.revision < current.revision &&
+      state.serverTime <= current.serverTime
+    ) {
+      return
+    }
     this.state = state
     // ปรับนาฬิกาให้ตรงกับเซิร์ฟเวอร์ เพื่อนับถอยหลังออเดอร์ได้แม่นยำ
     this.clockOffset = state.serverTime * 1000 - Date.now()
@@ -142,9 +154,10 @@ class GameStore {
     }
   }
 
-  /** ดึง state ล่าสุดจากเซิร์ฟเวอร์ (ข้ามถ้ากำลังส่ง action อยู่) */
+  /** ดึง state ล่าสุดจากเซิร์ฟเวอร์ (ข้ามถ้ากำลังส่ง action อยู่หรือคำขอก่อนยังไม่จบ) */
   async refresh(): Promise<void> {
-    if (this.pending > 0 || document.visibilityState !== 'visible') return
+    if (this.refreshing || this.pending > 0 || document.visibilityState !== 'visible') return
+    this.refreshing = true
     try {
       const state = await api.fetchState()
       this.applyState(state)
@@ -152,13 +165,15 @@ class GameStore {
       this.error = ''
     } catch {
       this.online = false
+    } finally {
+      this.refreshing = false
     }
   }
 
   // --- actions ---
   // จัดคิว action ให้ทำทีละรายการ เพื่อไม่ให้ผลลัพธ์ที่มาช้ากว่าทับ state ใหม่
   act(action: Action): Promise<void> {
-    if (!this.ready) return Promise.resolve()
+    if (!this.ready || this.resetting) return Promise.resolve()
 
     this.pending += 1
     const run = this.actionChain.then(async () => {
@@ -179,20 +194,36 @@ class GameStore {
     return run
   }
 
+  /** รีเซ็ตเกม — เข้าคิวหลัง action ที่ค้างอยู่ทั้งหมดเพื่อไม่ให้ผลเก่ามาทับ state ใหม่ */
   async reset(): Promise<void> {
+    if (this.resetting) return
+    this.resetting = true
     this.pending += 1
-    try {
-      const result = await api.resetGame()
-      this.applyState(result.state)
-      if (result.events) this.pushEvents(result.events)
-      this.tool = 'water'
-      this.station = null
-      this.placingSprinkler = false
-    } catch {
-      this.toast('error', 'รีเซ็ตเกมไม่สำเร็จ', '⚠️')
-    } finally {
-      this.pending -= 1
-    }
+
+    const run = this.actionChain.then(async () => {
+      try {
+        const result = await api.resetGame()
+        this.applyState(result.state)
+        this.online = true
+        if (result.events) this.pushEvents(result.events)
+        this.tool = 'water'
+        this.station = null
+        this.placingSprinkler = false
+      } catch (err) {
+        this.online = false
+        this.toast(
+          'error',
+          err instanceof Error ? err.message : 'รีเซ็ตเกมไม่สำเร็จ',
+          '⚠️',
+        )
+      } finally {
+        this.pending -= 1
+        this.resetting = false
+      }
+    })
+
+    this.actionChain = run.catch(() => {})
+    return run
   }
 
   setTool(tool: string): void {
@@ -255,6 +286,25 @@ class GameStore {
 
   canAfford(amount: number): boolean {
     return (this.state?.coins ?? 0) >= amount
+  }
+
+  /** มีพืชในแปลงหรือผลผลิตในโกดังที่ขายต่อได้หรือไม่ */
+  get hasRecoverableValue(): boolean {
+    const state = this.state
+    if (!state) return false
+    return state.plots.some((plot) => plot.plantId !== '') || state.inventory.some((entry) => entry.units > 0)
+  }
+
+  /**
+   * ตรวจการซื้อของถาวร (อัปเกรด/แปลง/อุปกรณ์) แบบพรีวิว:
+   * ต้องเหลือเงินซื้อเมล็ดขั้นต่ำ เว้นแต่มีพืช/ผลผลิตที่ทำเงินต่อได้แล้ว
+   * (backend ตรวจซ้ำเสมอ — นี่เป็นเพียงการแสดงผล)
+   */
+  canSpend(amount: number): boolean {
+    const state = this.state
+    if (!state || state.coins < amount) return false
+    if (this.hasRecoverableValue) return true
+    return state.coins - amount >= (this.config?.minSeedReserve ?? 10)
   }
 
   // --- อุปกรณ์และสปริงเกอร์ (ข้อมูล — แสดงผลผ่าน EquipmentPanel/Hotbar/ฉาก 3D) ---

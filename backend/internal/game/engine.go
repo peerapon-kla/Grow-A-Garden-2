@@ -3,6 +3,7 @@ package game
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"math/rand/v2"
 	"sort"
@@ -15,18 +16,30 @@ import (
 // Engine เป็นเจ้าของ state ของผู้เล่นทุกคน และควบคุมเวลาในเกม
 // ทุกการอ่าน/แก้ไขต้องผ่าน mutex เพื่อให้ HTTP handler และ game loop ปลอดภัย
 type Engine struct {
-	mu      sync.Mutex
-	players map[string]*Player
-	dirty   map[string]bool
-	now     func() time.Time
+	mu         sync.Mutex
+	players    map[string]*Player
+	dirty      map[string]bool
+	now        func() time.Time
+	lastTick   time.Time
+	maxPlayers int
+}
+
+// PlayerSave คือข้อมูลผู้เล่นที่ marshal แล้ว พร้อม revision ของข้อมูลนั้น
+// ใช้คู่กับ Commit เพื่อล้าง dirty เฉพาะเมื่อเขียนสำเร็จและ state ไม่เปลี่ยนระหว่างเขียน
+type PlayerSave struct {
+	ID       string
+	Raw      []byte
+	Revision int64
 }
 
 // New สร้าง engine จากผู้เล่นที่โหลดมาจากดิสก์ (อาจว่างเปล่า)
 func New(players []*Player) *Engine {
 	e := &Engine{
-		players: make(map[string]*Player, len(players)),
-		dirty:   make(map[string]bool),
-		now:     time.Now,
+		players:    make(map[string]*Player, len(players)),
+		dirty:      make(map[string]bool),
+		now:        time.Now,
+		lastTick:   time.Now(),
+		maxPlayers: MaxPlayers,
 	}
 	for _, p := range players {
 		if p == nil || p.ID == "" {
@@ -40,28 +53,41 @@ func New(players []*Player) *Engine {
 	return e
 }
 
+// ensurePlayerLocked คืนผู้เล่นตาม id หรือสร้างใหม่ถ้ายังไม่มีและยังไม่ถึงเพดาน
+// ต้องถือ e.mu อยู่
+func (e *Engine) ensurePlayerLocked(id string) (*Player, bool) {
+	if p, ok := e.players[id]; ok {
+		return p, true
+	}
+	if e.maxPlayers > 0 && len(e.players) >= e.maxPlayers {
+		return nil, false
+	}
+	p := newPlayer(id, e.now())
+	e.players[id] = p
+	e.dirty[id] = true
+	return p, true
+}
+
 // GetOrCreate คืนผู้เล่นตาม id โดยสร้างใหม่ถ้ายังไม่มี
+// ใช้ในเทสต์เป็นหลัก — handler ใช้ Snapshot/Do ที่ตรวจเพดานผู้เล่นแล้ว
 func (e *Engine) GetOrCreate(id string) *Player {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	p, ok := e.players[id]
+	p, ok := e.ensurePlayerLocked(id)
 	if !ok {
-		p = newPlayer(id, e.now())
-		e.players[id] = p
-		e.dirty[id] = true
+		return nil
 	}
 	return p
 }
 
 // Snapshot คืน state ล่าสุดสำหรับส่งให้ client
+// คืน false เมื่อเซิร์ฟเวอร์ถึงเพดานผู้เล่นและยังไม่มีผู้เล่น id นี้
 func (e *Engine) Snapshot(id string) (State, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	p, ok := e.players[id]
+	p, ok := e.ensurePlayerLocked(id)
 	if !ok {
-		p = newPlayer(id, e.now())
-		e.players[id] = p
-		e.dirty[id] = true
+		return State{}, false
 	}
 	return buildState(p, e.now()), true
 }
@@ -71,19 +97,26 @@ func (e *Engine) Do(id string, action Action) Result {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	p, ok := e.players[id]
+	p, ok := e.ensurePlayerLocked(id)
 	if !ok {
-		p = newPlayer(id, e.now())
-		e.players[id] = p
-		e.dirty[id] = true
+		return Result{
+			Ok: false,
+			Events: []Event{{
+				Kind: "error",
+				Text: "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง",
+				Icon: "🚧",
+			}},
+		}
 	}
 
+	now := e.now()
 	events := []Event{}
-	p.UpdatedAt = e.now().Unix()
+	p.UpdatedAt = now.Unix()
 	e.apply(p, action, &events)
+	p.Revision++
 	e.dirty[id] = true
 
-	return Result{Ok: true, State: buildState(p, e.now()), Events: events}
+	return Result{Ok: true, State: buildState(p, now), Events: events}
 }
 
 // Reset ล้างความคืบหน้าของผู้เล่นและเริ่มสวนใหม่
@@ -91,7 +124,26 @@ func (e *Engine) Reset(id string) Result {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
+	old, exists := e.players[id]
+	if !exists && e.maxPlayers > 0 && len(e.players) >= e.maxPlayers {
+		return Result{
+			Ok: false,
+			Events: []Event{{
+				Kind: "error",
+				Text: "เซิร์ฟเวอร์เต็ม — ลองใหม่ภายหลัง",
+				Icon: "🚧",
+			}},
+		}
+	}
+
+	// รักษา revision ให้เพิ่มขึ้นเสมอ เพื่อให้ response ของ action เก่าที่มาช้า
+	// ถูก client ปฏิเสธ ไม่ย้อนไปทับstate หลังรีเซ็ต
+	revision := int64(1)
+	if exists {
+		revision = old.Revision + 1
+	}
 	p := newPlayer(id, e.now())
+	p.Revision = revision
 	e.players[id] = p
 	e.dirty[id] = true
 
@@ -104,15 +156,34 @@ func (e *Engine) Reset(id string) Result {
 	}
 }
 
-// Tick เดินเวลาให้ทุกผู้เล่น 1 วินาที (เรียกจาก game loop)
+// Tick เดินเวลาให้ทุกผู้เล่นตามเวลาจริงที่ผ่านไป (ชดเชยกรณี tick มาช้า)
 func (e *Engine) Tick() {
+	now := e.now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	now := e.now()
+
+	elapsed := now.Sub(e.lastTick).Seconds()
+	e.lastTick = now
+
+	// ปกติ ticker ยิงทุก 1 วินาที → 1 step
+	// ถ้ามาช้า (GC/เครื่องหน่วง) ให้ชดเชยหลาย step แต่ไม่เกินเพดานกันค้างยาว
+	steps := int(math.Round(elapsed))
+	if steps < 1 {
+		steps = 1
+	}
+	if steps > MaxTickSteps {
+		steps = MaxTickSteps
+	}
+
 	for _, p := range e.players {
-		// mark dirty เฉพาะเมื่อ advance รายงานว่า state เปลี่ยนจริง
-		// (แปลงโต / ข้ามเฟส / กลายพันธุ์ / ตลาดแกว่ง / ออเดอร์หมดอายุ) — ไม่ mark แบบไม่มีเงื่อนไข
-		if e.advance(p, MaxTickStep) {
+		changed := false
+		for i := 0; i < steps; i++ {
+			if e.advance(p, MaxTickStep) {
+				changed = true
+			}
+		}
+		if changed {
+			p.Revision++
 			e.dirty[p.ID] = true
 		}
 		p.UpdatedAt = now.Unix()
@@ -120,12 +191,13 @@ func (e *Engine) Tick() {
 }
 
 // Flush คืนข้อมูลผู้เล่นที่ถูกแก้ไขตั้งแต่ครั้งก่อน ในรูปแบบ JSON ที่ marshal
-// ภายใน lock แล้ว (กัน data race กับ game loop) พร้อมล้างธง dirty
-func (e *Engine) Flush() map[string][]byte {
+// ภายใน lock แล้ว (กัน data race กับ game loop) โดย **ไม่ล้าง dirty**
+// caller ต้องเรียก Commit(id, revision) หลังเขียนไฟล์สำเร็จ
+func (e *Engine) Flush() []PlayerSave {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	out := make(map[string][]byte, len(e.dirty))
+	out := make([]PlayerSave, 0, len(e.dirty))
 	for id := range e.dirty {
 		player, ok := e.players[id]
 		if !ok {
@@ -133,12 +205,24 @@ func (e *Engine) Flush() map[string][]byte {
 		}
 		raw, err := json.Marshal(player)
 		if err != nil {
+			// เก็บ dirty ไว้เพื่อลองใหม่รอบหน้า และไม่ทำให้ผู้เล่นอื่นไม่ถูกบันทึก
+			slog.Error("marshal save ไม่สำเร็จ", "player", id, "error", err)
 			continue
 		}
-		out[id] = raw
+		out = append(out, PlayerSave{ID: id, Raw: raw, Revision: player.Revision})
 	}
-	e.dirty = make(map[string]bool)
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// Commit ล้างธง dirty หลังบันทึกสำเร็จ เฉพาะเมื่อ revision ไม่เปลี่ยนระหว่างเขียน
+func (e *Engine) Commit(id string, revision int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	player, ok := e.players[id]
+	if !ok || player.Revision == revision {
+		delete(e.dirty, id)
+	}
 }
 
 // Count คืนจำนวนผู้เล่นที่โหลดอยู่
@@ -146,6 +230,44 @@ func (e *Engine) Count() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return len(e.players)
+}
+
+// hasRecoverableValue ตรวจว่าผู้เล่นยังมีทางทำเงินต่อได้ (พืชกำลังโตหรือของในโกดัง)
+func (p *Player) hasRecoverableValue() bool {
+	for _, plot := range p.Plots {
+		if plot.PlantID != "" {
+			return true
+		}
+	}
+	for _, units := range p.Inventory {
+		if units > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// canSpendWithReserve ตรวจว่าจ่าย cost ได้โดยยังเหลือเงินซื้อเมล็ดขั้นต่ำ
+// (ถ้ามีพืชหรือของในโกดังอยู่แล้ว ไม่ต้องกันเงินสำรอง)
+func (p *Player) canSpendWithReserve(cost int) bool {
+	if p.Coins < cost {
+		return false
+	}
+	if p.hasRecoverableValue() {
+		return true
+	}
+	return p.Coins-cost >= MinSeedReserve
+}
+
+// canClaimHelp ตรวจว่าผู้เล่นเข้าเงื่อนไขขอเมล็ดฟรีหรือไม่
+func (p *Player) canClaimHelp(now int64) bool {
+	if p.Coins >= MinSeedReserve {
+		return false
+	}
+	if p.hasRecoverableValue() {
+		return false
+	}
+	return now-p.LastHelpAt >= HelpCooldown
 }
 
 // catchUp เดินเวลาให้ผู้เล่นย้อนหลังเมื่อเซิร์ฟเวอร์เพิ่งเริ่ม (สูงสุด 4 ชั่วโมง)
@@ -402,6 +524,8 @@ func buildState(p *Player, now time.Time) State {
 		SeedDiscount:   math.Round(p.SeedDiscount()*100) / 100,
 		Stats:          p.Stats,
 		ServerTime:     now.Unix(),
+		Revision:       p.Revision,
+		HelpReady:      p.canClaimHelp(now.Unix()),
 		Equipment:      equipment,
 		SprinklerStock: p.SprinklerStock,
 		Sprinklers:     sprinklers,
@@ -434,11 +558,15 @@ func newPlayer(id string, now time.Time) *Player {
 			"market_license": 0,
 			"seed_discount":  0,
 		},
-		Market: map[string]float64{},
-		Seq:    0,
+		Market:   map[string]float64{},
+		Seq:      0,
+		Revision: 1,
 
-		// เริ่มเกมยังไม่มีอุปกรณ์ — ต้องซื้อบัวรดน้ำที่ร้านก่อนจึงจะรดน้ำได้
-		Equipment:      map[string]bool{},
+		// บัวรดน้ำมีติดตัวตั้งแต่เริ่ม เพื่อไม่ให้ผู้เล่นติดตายจากการใช้เงินหมด
+		// แล้วรดน้ำไม่ได้ (สปริงเกอร์ยังต้องซื้อแยก)
+		Equipment: map[string]bool{
+			"watering_can": true,
+		},
 		SprinklerStock: 0,
 		Sprinklers:     nil,
 	}
@@ -469,18 +597,48 @@ func normalize(p *Player) {
 	if p.Market == nil {
 		p.Market = map[string]float64{}
 	}
+	for plantID, units := range p.Inventory {
+		if units <= 0 {
+			delete(p.Inventory, plantID)
+			continue
+		}
+		if _, ok := catalog.Get(plantID); !ok {
+			delete(p.Inventory, plantID)
+		}
+	}
 	for _, def := range Upgrades {
 		if _, ok := p.Upgrades[def.ID]; !ok {
 			p.Upgrades[def.ID] = 0
 		}
 	}
 	for _, plant := range catalog.Plants {
-		if m, ok := p.Market[plant.ID]; !ok || m <= 0 {
+		m, ok := p.Market[plant.ID]
+		if !ok || !finite(m) || m <= 0 {
 			p.Market[plant.ID] = 1
+			continue
 		}
+		p.Market[plant.ID] = clampFloat(m, 0.55, 1.45)
+	}
+	if p.Coins < 0 {
+		p.Coins = 0
 	}
 	if p.Level < 1 {
 		p.Level = 1
+	}
+	if p.Level > MaxLevel {
+		p.Level = MaxLevel
+	}
+	if p.XP < 0 {
+		p.XP = 0
+	}
+	if p.Revision < 1 {
+		p.Revision = 1
+	}
+	if p.LastHelpAt < 0 {
+		p.LastHelpAt = 0
+	}
+	if len(p.Plots) > MaxPlots {
+		p.Plots = p.Plots[:MaxPlots]
 	}
 	if len(p.Plots) < StartPlots {
 		for i := len(p.Plots); i < StartPlots; i++ {
@@ -488,7 +646,40 @@ func normalize(p *Player) {
 		}
 	}
 	for i := range p.Plots {
-		p.Plots[i].Index = i
+		plot := &p.Plots[i]
+		plot.Index = i
+		if !finite(plot.Progress) || plot.Progress < 0 {
+			plot.Progress = 0
+		}
+		if plot.Stage < StageEmpty || plot.Stage > StageMature {
+			plot.Stage = StageEmpty
+		}
+		if plot.Mutation != MutationNone && plot.Mutation != MutationGolden && plot.Mutation != MutationGiant {
+			plot.Mutation = MutationNone
+		}
+		if plot.Stage == StageEmpty || plot.PlantID == "" {
+			plot.PlantID = ""
+			plot.Stage = StageEmpty
+			plot.Progress = 0
+			plot.Watered = false
+			plot.Mutation = MutationNone
+			plot.PlantedAt = 0
+			continue
+		}
+		if _, ok := catalog.Get(plot.PlantID); !ok {
+			plot.PlantID = ""
+			plot.Stage = StageEmpty
+			plot.Progress = 0
+			plot.Watered = false
+			plot.Mutation = MutationNone
+			plot.PlantedAt = 0
+		}
+	}
+	if len(p.Quests) > QuestSlots {
+		p.Quests = p.Quests[:QuestSlots]
+	}
+	if len(p.Orders) > OrderSlots {
+		p.Orders = p.Orders[:OrderSlots]
 	}
 	for len(p.Quests) < QuestSlots {
 		rollQuest(p, p.UpdatedAt)
@@ -506,7 +697,7 @@ func normalize(p *Player) {
 }
 
 // normalizeEquipment ตรวจข้อมูลอุปกรณ์/สปริงเกอร์จาก save รุ่นเก่าหรือไฟล์ที่ถูกแก้มือ
-// หมายเหตุ: save เก่าจะได้ Equipment เป็น map ว่าง (ไม่แจกบัวรดน้ำย้อนหลัง)
+// หมายเหตุ: บัวรดน้ำเป็นของฟรีติดตัวตั้งแต่เริ่ม จึงเติมให้ save เก่าทุกไฟล์ด้วย
 func normalizeEquipment(p *Player) {
 	if p.Equipment == nil {
 		p.Equipment = map[string]bool{}
@@ -518,6 +709,8 @@ func normalizeEquipment(p *Player) {
 			delete(p.Equipment, id)
 		}
 	}
+	// บัวรดน้ำมีติดตัวทุกคน (รวม save เก่า) เพื่อกัน softlock
+	p.Equipment["watering_can"] = true
 
 	if p.SprinklerStock < 0 {
 		p.SprinklerStock = 0

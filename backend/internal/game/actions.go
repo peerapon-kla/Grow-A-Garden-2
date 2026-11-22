@@ -33,9 +33,11 @@ func (e *Engine) apply(p *Player, a Action, events *[]Event) {
 	case "buy_upgrade":
 		e.doBuyUpgrade(p, a, events)
 	case "unlock_plot":
-		e.doUnlockPlot(p, events)
+		e.doUnlockPlot(p, a, events)
 	case "claim_quest":
 		e.doClaimQuest(p, a, events)
+	case "claim_help":
+		e.doClaimHelp(p, events)
 	case "buy_equipment":
 		e.doBuyEquipment(p, a, events)
 	case "place_sprinkler":
@@ -115,6 +117,7 @@ func (e *Engine) doWater(p *Player, a Action, events *[]Event) {
 	}
 	plant, _ := catalog.Get(plot.PlantID)
 	plot.Watered = true
+	p.Stats.Watered++
 	success(events, fmt.Sprintf("รดน้ำ %s แล้ว", plant.Name), "💧")
 }
 
@@ -136,6 +139,7 @@ func (e *Engine) doWaterAll(p *Player, events *[]Event) {
 		info(events, "ไม่มีแปลงที่ต้องรดน้ำตอนนี้", "💧")
 		return
 	}
+	p.Stats.Watered += count
 	success(events, fmt.Sprintf("รดน้ำทั้งสวน %d แปลง", count), "💦")
 }
 
@@ -176,7 +180,26 @@ func (e *Engine) doHarvest(p *Player, a Action, events *[]Event) {
 		}
 		success(events, fmt.Sprintf("ขาย %s%s +%d 💰", label, plant.Name, value), "💰")
 	} else {
+		if p.Inventory == nil {
+			p.Inventory = map[string]int{}
+		}
 		p.Inventory[plant.ID] += units
+
+		// โบนัสกลายพันธุ์ต้องไม่หายเมื่อปิดขายอัตโนมัติ:
+		// - ยักษ์ได้ผลผลิต ×2 อยู่แล้ว จึงไม่จ่ายโบนัสซ้ำ
+		// - กลายพันธุ์อื่น (ทองคำ) จ่ายส่วนต่างเป็นเหรียญทันที
+		bonus := 0
+		if mutation != MutationNone && mutation != MutationGiant {
+			baseValue := p.HarvestValue(plant, MutationNone)
+			bonus = value - baseValue
+			if bonus > 0 {
+				p.Coins += bonus
+				p.Stats.CoinsEarned += bonus
+				bumpQuest(p, QuestEarn, bonus)
+				success(events, fmt.Sprintf("✨ %s! โบนัส +%d 💰", MutationLabel(mutation), bonus), "✨")
+			}
+		}
+
 		label := ""
 		if mutation != MutationNone {
 			label = "✨" + MutationLabel(mutation) + " "
@@ -236,6 +259,7 @@ func (e *Engine) doSell(p *Player, a Action, events *[]Event) {
 	if p.Inventory[plant.ID] <= 0 {
 		delete(p.Inventory, plant.ID)
 	}
+	p.Stats.ProduceSold += qty
 	p.Coins += payout
 	p.Stats.CoinsEarned += payout
 	if payout > p.Stats.BestSale {
@@ -250,6 +274,7 @@ func (e *Engine) doSell(p *Player, a Action, events *[]Event) {
 func (e *Engine) doSellAll(p *Player, events *[]Event) {
 	total := 0
 	unitsSold := 0
+	sold := make([]string, 0, len(p.Inventory))
 	for plantID, units := range p.Inventory {
 		if units <= 0 {
 			continue
@@ -260,13 +285,18 @@ func (e *Engine) doSellAll(p *Player, events *[]Event) {
 		}
 		total += int(math.Round(p.UnitValue(plant) * float64(units)))
 		unitsSold += units
+		sold = append(sold, plantID)
 		applyMarketPressure(p, plantID, units)
 	}
 	if unitsSold == 0 {
 		info(events, "โกดังว่างเปล่า ยังไม่มีอะไรให้ขาย", "📦")
 		return
 	}
-	p.Inventory = map[string]int{}
+	// ลบเฉพาะชนิดที่ขายจริง — ไม่ล้างทั้ง map จนข้อมูลพืชอื่นหาย
+	for _, plantID := range sold {
+		delete(p.Inventory, plantID)
+	}
+	p.Stats.ProduceSold += unitsSold
 	p.Coins += total
 	p.Stats.CoinsEarned += total
 	if total > p.Stats.BestSale {
@@ -340,6 +370,10 @@ func (e *Engine) doBuyUpgrade(p *Player, a Action, events *[]Event) {
 		fail(events, fmt.Sprintf("เหรียญไม่พอ! ต้องใช้ %d เหรียญ", cost), "💸")
 		return
 	}
+	if !p.canSpendWithReserve(cost) {
+		fail(events, fmt.Sprintf("ต้องเหลือเงินอย่างน้อย %d 💰 ไว้ซื้อเมล็ด — เก็บเกี่ยวหรือขายผลผลิตก่อนนะ", MinSeedReserve), "🌱")
+		return
+	}
 	p.Coins -= cost
 	p.Upgrades[def.ID] = current + 1
 	success(events, fmt.Sprintf("อัปเกรด %s เป็นระดับ %d", def.Name, current+1), def.Emoji)
@@ -372,6 +406,10 @@ func (e *Engine) doBuyEquipment(p *Player, a Action, events *[]Event) {
 
 	if p.Coins < def.Price {
 		fail(events, fmt.Sprintf("เหรียญไม่พอ! ต้องใช้ %d เหรียญ", def.Price), "💸")
+		return
+	}
+	if !p.canSpendWithReserve(def.Price) {
+		fail(events, fmt.Sprintf("ต้องเหลือเงินอย่างน้อย %d 💰 ไว้ซื้อเมล็ด — เก็บเกี่ยวหรือขายผลผลิตก่อนนะ", MinSeedReserve), "🌱")
 		return
 	}
 
@@ -457,9 +495,13 @@ func nextSprinklerID(p *Player) string {
 	}
 }
 
-func (e *Engine) doUnlockPlot(p *Player, events *[]Event) {
+func (e *Engine) doUnlockPlot(p *Player, a Action, events *[]Event) {
 	if len(p.Plots) >= MaxPlots {
 		info(events, "ปลดล็อกแปลงครบทั้งหมดแล้ว", "✅")
+		return
+	}
+	if a.Plot != len(p.Plots) {
+		fail(events, fmt.Sprintf("แปลงนี้ยังไม่ถึงคิว — แปลงถัดไปคือแปลงที่ %d", len(p.Plots)+1), "🔒")
 		return
 	}
 	cost := PlotCost(len(p.Plots))
@@ -467,9 +509,34 @@ func (e *Engine) doUnlockPlot(p *Player, events *[]Event) {
 		fail(events, fmt.Sprintf("เหรียญไม่พอ! ต้องใช้ %d เหรียญ", cost), "💸")
 		return
 	}
+	if !p.canSpendWithReserve(cost) {
+		fail(events, fmt.Sprintf("ต้องเหลือเงินอย่างน้อย %d 💰 ไว้ซื้อเมล็ด — เก็บเกี่ยวหรือขายผลผลิตก่อนนะ", MinSeedReserve), "🌱")
+		return
+	}
 	p.Coins -= cost
 	p.Plots = append(p.Plots, Plot{Index: len(p.Plots)})
 	success(events, fmt.Sprintf("เปิดแปลงใหม่แล้ว (%d/%d) -%d 💰", len(p.Plots), MaxPlots, cost), "🟫")
+}
+
+// doClaimHelp ให้เมล็ดฟรีเมื่อผู้เล่นเหลือเงินน้อยมากและไม่มีทางทำเงินต่อ
+// เป็น safety net กันเกมติดตาย ไม่ใช่ช่องทางทำเงินปกติ
+func (e *Engine) doClaimHelp(p *Player, events *[]Event) {
+	now := p.UpdatedAt
+	if p.hasRecoverableValue() {
+		fail(events, "ยังมีพืชหรือผลผลิตอยู่ในสวน — เก็บเกี่ยวหรือขายก่อนนะ", "🌱")
+		return
+	}
+	if p.Coins >= MinSeedReserve {
+		info(events, fmt.Sprintf("ยังมีเงินอยู่ %d 💰 — ซื้อเมล็ดแล้วเริ่มปลูกได้เลย", p.Coins), "💰")
+		return
+	}
+	if remaining := HelpCooldown - (now - p.LastHelpAt); remaining > 0 {
+		fail(events, fmt.Sprintf("ขอเมล็ดฟรีได้อีกครั้งใน %d วินาที", remaining), "⏳")
+		return
+	}
+	p.Coins += MinSeedReserve
+	p.LastHelpAt = now
+	success(events, fmt.Sprintf("ได้รับเมล็ดฟรี %d 💰 — ปลูกแล้วเริ่มต้นใหม่ได้เลย", MinSeedReserve), "🌱")
 }
 
 func (e *Engine) doClaimQuest(p *Player, a Action, events *[]Event) {

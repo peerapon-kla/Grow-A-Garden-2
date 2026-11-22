@@ -29,8 +29,8 @@
       <button
         type="button"
         class="btn btn-sm btn-gold"
-        disabled={!game.canAfford(state.plotCost) || game.pending > 0}
-        onclick={() => void game.act({ type: 'unlock_plot' })}
+        disabled={!game.canSpend(state.plotCost) || game.pending > 0}
+        onclick={() => void game.act({ type: 'unlock_plot', plot: state.unlockedPlots })}
       >
         {formatNumber(state.plotCost)} 💰
       </button>
@@ -62,7 +62,7 @@
           <button
             type="button"
             class="btn btn-sm btn-gold"
-            disabled={!game.canAfford(cost) || game.pending > 0}
+            disabled={!game.canSpend(cost) || game.pending > 0}
             onclick={() => void game.act({ type: 'buy_upgrade', upgrade: def.id })}
           >
             {formatNumber(cost)} 💰
