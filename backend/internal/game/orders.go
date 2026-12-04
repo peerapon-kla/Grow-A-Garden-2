@@ -19,7 +19,7 @@ var customers = []struct {
 	{"เชฟมิ้นท์ ภัตตาคาร", "👩‍🍳"},
 	{"น้องฟ้า ครอบครัวสุขสันต์", "🧑‍🌾"},
 	{"โรงแรมบุษบา", "🏨"},
-	{"ร้านดอกไม้คุณแนน", "💐"},
+	{"ร้านแกงบ้านคุณแนน", "🍲"},
 	{"พ่อค้าคนกลาง", "🧔"},
 	{"ตลาดนัดวันพุธ", "🎪"},
 	{"คุณยายข้างบ้าน", "👵"},
@@ -29,7 +29,7 @@ var customers = []struct {
 func rollOrder(p *Player, now int64) {
 	candidates := make([]catalog.Plant, 0, len(catalog.Plants))
 	for _, plant := range catalog.Plants {
-		if plant.UnlockLevel <= p.Level {
+		if !plant.Retired && plant.UnlockLevel <= p.Level {
 			candidates = append(candidates, plant)
 		}
 	}

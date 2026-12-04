@@ -10,11 +10,11 @@
 {#if state}
   <header class="topbar">
     <div class="brand">
-      <div class="brand-logo">🌻</div>
+      <div class="brand-logo">🌱</div>
       <div class="brand-text">
-        <h1 class="brand-title">Grow A Garden 2</h1>
+        <h1 class="brand-title">สวนครัวของฉัน</h1>
         <p class="brand-sub">
-          ฟาร์มผัก ดอกไม้ ไม้เลื้อย • ตลาดราคาเปลี่ยนทุกวินาที
+          ปลูกผักสวนครัว • ขายผลผลิตที่ตลาดสด
           <span class="status-dot" class:offline={!game.online}></span>
         </p>
       </div>

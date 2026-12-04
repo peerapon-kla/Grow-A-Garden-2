@@ -75,7 +75,7 @@
     bind:this={modalElement}
   >
     <div class="modal-head">
-      <span class="modal-title" id="help-title">🌻 วิธีเล่น Grow A Garden 2</span>
+      <span class="modal-title" id="help-title">🌱 วิธีเล่นสวนครัวของฉัน</span>
       <button
         type="button"
         class="close-btn"
@@ -91,7 +91,7 @@
       <section>
         <h3>🎯 เป้าหมาย</h3>
         <p>
-          คุณเป็นเจ้าของสวน 3D ที่เดินสำรวจได้ ปลูกผัก ดอกไม้ และไม้เลื้อย
+          คุณเป็นเจ้าของสวน 3D ที่เดินสำรวจได้ ปลูกผักสวนครัวอย่างผักบุ้ง กะเพรา และพริก
           แล้วนำผลผลิตไปขายที่แผงในตลาด เก็บเหรียญเพื่อขยายแปลง ซื้ออุปกรณ์
           และไต่เลเวลไปจนถึงเลเวลสูงสุด
         </p>

@@ -94,7 +94,7 @@ if (!backendFree || !frontendFree) {
   process.exit(1)
 }
 
-console.log('\n🌻 Grow A Garden 2 — เริ่มโหมดพัฒนา')
+console.log('\n🌱 สวนครัวของฉัน — เริ่มโหมดพัฒนา')
 console.log(`   backend  → http://localhost:${port}  (API + บันทึกเกม)`)
 console.log(`   frontend → http://localhost:${frontendPort}  (เปิดหน้านี้ในเบราว์เซอร์)`)
 console.log('   กด Ctrl+C เพื่อหยุดทั้งสองโปรเซส\n')

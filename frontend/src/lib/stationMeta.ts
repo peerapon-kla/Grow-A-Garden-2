@@ -16,7 +16,7 @@ export const STATION_INFO: Record<StationId, StationInfo> = {
     id: 'seeds',
     label: 'ร้านเมล็ดพันธุ์',
     icon: '🛒',
-    blurb: 'เลือกเมล็ดผัก ดอกไม้ และไม้เลื้อยไปปลูกในสวน',
+    blurb: 'เลือกเมล็ดผักสวนครัวไปปลูกในแปลง',
   },
   tools: {
     id: 'tools',

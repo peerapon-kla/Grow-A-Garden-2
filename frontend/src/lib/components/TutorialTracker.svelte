@@ -13,9 +13,10 @@
 
   const done = $derived.by(() => {
     const state = game.state
+    const hasPlanted = (state?.stats.planted ?? 0) > 0
     return [
-      !!game.selectedSeed,
-      (state?.stats.planted ?? 0) > 0,
+      hasPlanted || !!game.selectedSeed,
+      hasPlanted,
       (state?.stats.harvested ?? 0) > 0,
       (state?.stats.coinsEarned ?? 0) > 0,
     ]
@@ -65,7 +66,7 @@
     </div>
 
     <div class="tutorial-step">
-      <span class="tutorial-emoji" aria-hidden="true">{allDone ? '🌻' : current?.icon}</span>
+      <span class="tutorial-emoji" aria-hidden="true">{allDone ? '🌱' : current?.icon}</span>
       <span class="tutorial-text">
         {#if allDone}
           สวนพร้อมแล้ว! ทำภารกิจและออเดอร์ต่อได้เลย

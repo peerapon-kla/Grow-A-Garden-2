@@ -43,8 +43,8 @@
 {#if game.loading && !view}
   <div class="splash">
     <div class="splash-card">
-      <div class="splash-logo">🌻</div>
-      <h1>Grow A Garden 2</h1>
+      <div class="splash-logo">🌱</div>
+      <h1>สวนครัวของฉัน</h1>
       <p>กำลังเตรียมแปลงผักและตลาดสด...</p>
       <div class="splash-loader"><span class="spinner"></span></div>
     </div>

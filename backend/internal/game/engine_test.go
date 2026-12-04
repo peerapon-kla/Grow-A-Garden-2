@@ -133,6 +133,38 @@ func TestPlantGrowAndHarvest(t *testing.T) {
 	}
 }
 
+func TestRetiredSeedSaveCompatibility(t *testing.T) {
+	const plantID = "sunflower"
+	now := time.Now()
+	saved := newPlayer(testPlayerID, now)
+	saved.Level = MaxLevel
+	saved.Plots[0] = Plot{Index: 0, PlantID: plantID, Stage: StageMature}
+	saved.Inventory[plantID] = 1
+	saved.Orders[0] = Order{ID: "ord-old", PlantID: plantID, Units: 1, RewardCoins: 20, ExpiresAt: now.Unix() + OrderTTL}
+	e := New([]*Player{saved})
+	e.now = func() time.Time { return now }
+
+	result := e.Do(testPlayerID, Action{Type: "plant", Plot: 1, PlantID: plantID})
+	if result.State.Plots[1].PlantID != "" || result.State.Coins != StartCoins || len(result.Events) != 1 || result.Events[0].Kind != "error" {
+		t.Fatalf("การปลูกเมล็ดที่เลิกขายต้องขึ้นข้อผิดพลาดโดยไม่เสียเหรียญหรือใช้แปลง")
+	}
+
+	result = e.Do(testPlayerID, Action{Type: "fulfill_order", OrderID: "ord-old"})
+	if result.State.Coins != StartCoins+20 || len(result.State.Inventory) != 0 {
+		t.Fatalf("ควรใช้ผลผลิตเดิมส่งออเดอร์เดิมได้")
+	}
+
+	result = e.Do(testPlayerID, Action{Type: "harvest", Plot: 0})
+	if result.State.Plots[0].PlantID != "" || len(result.State.Inventory) != 1 || result.State.Inventory[0].PlantID != plantID {
+		t.Fatalf("ควรเก็บเกี่ยวพืชในแปลงจากเซฟเดิมได้")
+	}
+
+	result = e.Do(testPlayerID, Action{Type: "sell", PlantID: plantID, Qty: 1})
+	if result.State.Coins <= StartCoins+20 || len(result.State.Inventory) != 1 || result.State.Inventory[0].Units != 2 {
+		t.Fatalf("ควรขายผลผลิตจากเซฟเดิมได้")
+	}
+}
+
 func TestHarvestWithAutoSell(t *testing.T) {
 	e, p := newTestEngine()
 	p.AutoSell = true

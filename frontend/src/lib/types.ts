@@ -17,6 +17,7 @@ export interface Plant {
   yield: number
   rarity: Rarity
   unlockLevel: number
+  retired?: boolean
 }
 
 export interface Plot {

@@ -71,6 +71,10 @@ func (e *Engine) doPlant(p *Player, a Action, events *[]Event) {
 		fail(events, "ไม่พบเมล็ดพันธุ์นี้", "❓")
 		return
 	}
+	if plant.Retired {
+		fail(events, fmt.Sprintf("ร้านเมล็ดพันธุ์เลิกขาย %s แล้ว", plant.Name), "🌱")
+		return
+	}
 	if p.Level < plant.UnlockLevel {
 		fail(events, fmt.Sprintf("ต้องถึงเลเวล %d จึงจะปลูก %s ได้", plant.UnlockLevel, plant.Name), "🔒")
 		return
@@ -580,7 +584,7 @@ func (e *Engine) addXP(p *Player, amount int, events *[]Event) {
 		p.Level++
 		level(events, fmt.Sprintf("เลเวลอัป! ตอนนี้เลเวล %d", p.Level))
 		for _, plant := range catalog.Plants {
-			if plant.UnlockLevel == p.Level {
+			if !plant.Retired && plant.UnlockLevel == p.Level {
 				info(events, fmt.Sprintf("ปลดล็อกเมล็ดพันธุ์ %s %s", plant.Name, plant.Emoji), "🔓")
 			}
 		}

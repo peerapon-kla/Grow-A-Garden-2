@@ -2,7 +2,7 @@
   "name": "grow-a-garden-2",
   "private": true,
   "version": "2.0.0",
-  "description": "เกมทำสวน 3D Grow A Garden 2 — Go backend + Svelte/TypeScript/three.js frontend",
+  "description": "สวนครัวของฉัน เกมปลูกผัก 3D ด้วย Go, Svelte, TypeScript และ three.js",
   "type": "module",
   "scripts": {
     "setup": "npm --prefix frontend install",

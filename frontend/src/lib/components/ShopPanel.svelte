@@ -16,6 +16,7 @@
     if (!state) return []
     const query = game.shopQuery.trim().toLowerCase()
     return game.plants.filter((plant) => {
+      if (plant.retired) return false
       if (game.shopGroup !== 'ทั้งหมด' && plant.group !== game.shopGroup) return false
       if (game.onlyUnlocked && plant.unlockLevel > state.level) return false
       if (!query) return true
