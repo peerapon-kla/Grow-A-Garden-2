@@ -95,6 +95,7 @@
       {@const price = game.buyPrice(plant)}
       {@const poor = !locked && !game.canAfford(price)}
       {@const trend = marketTrend(game.marketOf(plant.id))}
+      {@const harvest = plant.regrows ? 'เก็บได้หลายรอบ' : 'เก็บได้ครั้งเดียว'}
       <button
         type="button"
         class="plant-card"
@@ -104,7 +105,7 @@
         class:flower={plant.type === 'flower'}
         class:vine={plant.type === 'vine'}
         onclick={() => pick(plant)}
-        aria-label={`${plant.name} ราคา ${price} เหรียญ${locked ? ' ยังไม่ปลดล็อก' : ''}`}
+        aria-label={`${plant.name} ราคา ${price} เหรียญ · ${harvest}${locked ? ' · ยังไม่ปลดล็อก' : ''}`}
       >
         <div class="card-head">
           <span class="plant-icon"><PlantIcon plantId={plant.id} size={40} /></span>
@@ -128,8 +129,9 @@
 
         <div class="plant-meta">
           <span>⏱ {plant.time} วิ</span>
-          <span>🧺 {plant.yield}</span>
+          <span>🧺 {plant.yield} หน่วย</span>
         </div>
+        <div class="plant-meta">{harvest}</div>
 
         <div class="price-row">
           <span class="buy">-{formatNumber(price)}</span>

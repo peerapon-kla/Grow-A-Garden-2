@@ -86,11 +86,7 @@ func (e *Engine) doPlant(p *Player, a Action, events *[]Event) {
 	}
 
 	p.Coins -= price
-	plot.PlantID = plant.ID
-	plot.Stage = StageSeed
-	plot.Progress = 0
-	plot.Mutation = MutationNone
-	plot.PlantedAt = p.UpdatedAt
+	*plot = Plot{Index: plot.Index, PlantID: plant.ID, Stage: StageSeed, PlantedAt: p.UpdatedAt}
 	p.Stats.Planted++
 	bumpQuest(p, QuestPlant, 1)
 
@@ -172,6 +168,15 @@ func (e *Engine) doHarvest(p *Player, a Action, events *[]Event) {
 	value := p.HarvestValue(plant, plot.Mutation)
 	units := HarvestUnits(plant, plot.Mutation)
 	mutation := plot.Mutation
+	label := ""
+	if mutation != MutationNone {
+		label = "✨" + MutationLabel(mutation) + " "
+	}
+	harvested := fmt.Sprintf("%s%s (%.2f กก.)", label, plant.Name, float64(plot.WeightGrams)/1000)
+	next := ""
+	if plant.Regrows {
+		next = " · รดน้ำให้โตอีกรอบได้"
+	}
 
 	if p.AutoSell {
 		p.Coins += value
@@ -181,11 +186,7 @@ func (e *Engine) doHarvest(p *Player, a Action, events *[]Event) {
 		if value > p.Stats.BestSale {
 			p.Stats.BestSale = value
 		}
-		label := ""
-		if mutation != MutationNone {
-			label = "✨" + MutationLabel(mutation) + " "
-		}
-		success(events, fmt.Sprintf("ขาย %s%s +%d 💰", label, plant.Name, value), "💰")
+		success(events, fmt.Sprintf("ขาย %s +%d 💰%s", harvested, value, next), "💰")
 	} else {
 		if p.Inventory == nil {
 			p.Inventory = map[string]int{}
@@ -207,23 +208,23 @@ func (e *Engine) doHarvest(p *Player, a Action, events *[]Event) {
 			}
 		}
 
-		label := ""
-		if mutation != MutationNone {
-			label = "✨" + MutationLabel(mutation) + " "
-		}
-		success(events, fmt.Sprintf("เก็บ %s%s %d หน่วยเข้าโกดัง", label, plant.Name, units), "📦")
+		success(events, fmt.Sprintf("เก็บ %s %d หน่วยเข้าโกดัง%s", harvested, units, next), "📦")
 	}
 
 	p.Stats.Harvested++
 	bumpQuest(p, QuestHarvest, 1)
 	e.addXP(p, 2+int(plant.Time/4), events)
 
-	plot.PlantID = ""
-	plot.Stage = StageEmpty
-	plot.Progress = 0
-	plot.Watered = false
-	plot.Mutation = MutationNone
-	plot.PlantedAt = 0
+	if plant.Regrows {
+		plot.Stage = StageSprout
+		plot.Progress = plant.Time / 2
+		plot.Watered = false
+		plot.Mutation = MutationNone
+		plot.WeightGrams = 0
+		plot.Regrowing = true
+		return
+	}
+	*plot = Plot{Index: plot.Index}
 }
 
 func (e *Engine) doClear(p *Player, a Action, events *[]Event) {
@@ -237,12 +238,7 @@ func (e *Engine) doClear(p *Player, a Action, events *[]Event) {
 		return
 	}
 	plant, _ := catalog.Get(plot.PlantID)
-	plot.PlantID = ""
-	plot.Stage = StageEmpty
-	plot.Progress = 0
-	plot.Watered = false
-	plot.Mutation = MutationNone
-	plot.PlantedAt = 0
+	*plot = Plot{Index: plot.Index}
 	info(events, fmt.Sprintf("ขุด %s ทิ้งแล้ว", plant.Name), "⛏️")
 }
 

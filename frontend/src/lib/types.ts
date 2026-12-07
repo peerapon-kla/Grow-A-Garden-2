@@ -17,6 +17,7 @@ export interface Plant {
   yield: number
   rarity: Rarity
   unlockLevel: number
+  regrows: boolean
   retired?: boolean
 }
 
@@ -28,6 +29,8 @@ export interface Plot {
   watered: boolean
   mutation: Mutation
   plantedAt: number
+  weightGrams: number
+  regrowing: boolean
 }
 
 export interface InventoryEntry {

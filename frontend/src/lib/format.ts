@@ -4,6 +4,10 @@ export function formatNumber(value: number): string {
   return Math.round(value).toLocaleString('th-TH')
 }
 
+export function formatWeight(grams: number): string {
+  return `${(grams / 1000).toFixed(2)} กก.`
+}
+
 /** ย่อตัวเลขยาว เช่น 12,500 → 12.5k */
 export function compactNumber(value: number): string {
   const abs = Math.abs(value)

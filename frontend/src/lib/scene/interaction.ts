@@ -7,7 +7,7 @@
 
 import * as THREE from 'three'
 import type { Action, EventKind, GameState, Plant, Sprinkler } from '../types'
-import { formatNumber } from '../format'
+import { formatNumber, formatWeight } from '../format'
 import type { Farm } from './crops'
 import { STATION_REACH, type NearestStation, type Stations } from './stations'
 import type { StationId } from '../stationMeta'
@@ -341,7 +341,7 @@ index: info.index,
 kind: 'plot',
 index: info.index,
           icon: '🧺',
-          title: `${plant.name} โตเต็มที่แล้ว`,
+          title: `${plant.name} พร้อมเก็บ · ${formatWeight(plot.weightGrams)}`,
           detail: 'เปลี่ยนเป็นเครื่องมือเก็บเกี่ยว',
           tone: 'idle',
           showKey: false,
@@ -354,7 +354,7 @@ kind: 'plot',
 index: info.index,
           icon: '💧',
           title: `${plant.name} รดน้ำแล้ว`,
-          detail: 'รอให้โตขึ้นแล้วรดอีกครั้ง',
+          detail: plot.regrowing ? 'รอผลผลิตรอบใหม่' : 'รอให้โตขึ้นแล้วรดอีกครั้ง',
           tone: 'idle',
           showKey: false,
           actionable: false,
@@ -373,7 +373,7 @@ index: info.index,
     }
 
     if (tool === 'harvest') {
-      if (!plant) {
+      if (!plot || !plant) {
         return {
 kind: 'plot',
 index: info.index,
@@ -385,13 +385,13 @@ index: info.index,
           actionable: false,
         }
       }
-      if (plot && plot.stage < 3) {
+      if (plot.stage < 3) {
         return {
 kind: 'plot',
 index: info.index,
           icon: '⏳',
-          title: `${plant.name} ยังโตไม่เต็มที่`,
-          detail: 'รอให้โตเต็มที่ก่อนเก็บเกี่ยว',
+          title: plot.regrowing ? `${plant.name} กำลังโตอีกรอบ` : `${plant.name} ยังโตไม่เต็มที่`,
+          detail: plot.regrowing && !plot.watered ? 'รดน้ำให้ผลผลิตรอบใหม่โต' : 'รอให้โตเต็มที่ก่อนเก็บเกี่ยว',
           tone: 'idle',
           showKey: false,
           actionable: false,
@@ -401,7 +401,7 @@ index: info.index,
 kind: 'plot',
 index: info.index,
         icon: '🧺',
-        title: `เก็บเกี่ยว ${plant.name}`,
+        title: `เก็บเกี่ยว ${plant.name} · ${formatWeight(plot.weightGrams)}`,
         detail: coarsePointer ? 'แตะแปลงเพื่อเก็บเกี่ยว' : 'กด E เพื่อเก็บเกี่ยว',
         tone: 'action',
         showKey: !coarsePointer,
@@ -453,7 +453,9 @@ kind: 'plot',
 index: info.index,
         icon: '🌱',
         title: 'มีพืชปลูกอยู่แล้วนะ!',
-        detail: `${plant?.name ?? 'พืช'} กำลังโตอยู่`,
+        detail: plot.stage === 3 && plant
+          ? `${plant.name} พร้อมเก็บ · ${formatWeight(plot.weightGrams)}`
+          : `${plant?.name ?? 'พืช'} กำลังโตอยู่`,
         tone: 'warn',
         showKey: false,
         actionable: false,

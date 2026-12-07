@@ -638,6 +638,7 @@ export function createFarm(): Farm {
     leafColor2: number,
     fruitColor: number,
     gold: boolean,
+    showProduce: boolean,
   ): CropBuild {
     const sway: SwayItem[] = []
     const bush = add(crop, icoGeometry, paint(leafColor2, gold), {
@@ -663,6 +664,7 @@ export function createFarm(): Farm {
       sy: 0.15,
       sz: 0.17,
     })
+    if (!showProduce) return { sway, sparkles: [] }
     for (let i = 0; i < 3; i += 1) {
       const angle = (i / 3) * Math.PI * 2 + 0.7
       const fruit = add(crop, sphereGeometry, paint(fruitColor, gold), {
@@ -719,6 +721,7 @@ export function createFarm(): Farm {
     leafColor: number,
     flowerColor: number,
     gold: boolean,
+    showProduce: boolean,
   ): CropBuild {
     const sway: SwayItem[] = []
     add(crop, cylinderGeometry, paint(0x3f8f3a, gold), {
@@ -745,6 +748,7 @@ export function createFarm(): Farm {
       rz: -0.55,
     })
     sway.push(swayItem(leafL, 0.7, 0.06), swayItem(leafR, 2.1, 0.06))
+    if (!showProduce) return { sway, sparkles: [] }
 
     const head = new THREE.Group()
     head.position.y = 0.66
@@ -778,6 +782,7 @@ export function createFarm(): Farm {
     leafColor2: number,
     accentColor: number,
     gold: boolean,
+    showProduce: boolean,
   ): CropBuild {
     const sway: SwayItem[] = []
     // เสาค้าง
@@ -813,6 +818,7 @@ export function createFarm(): Farm {
       sz: 0.16,
     })
     sway.push(swayItem(top, 0.8, 0.03))
+    if (!showProduce) return { sway, sparkles: [] }
     for (let i = 0; i < 2; i += 1) {
       add(crop, sphereGeometry, paint(accentColor, gold), {
         x: 0.05 + i * 0.15,
@@ -839,17 +845,18 @@ export function createFarm(): Farm {
     const kind = cropKindOf(plant)
 
     if (plot.stage === 1) return buildSeed(record.crop, leafColor, stemColor, gold)
-    if (plot.stage === 2) {
+    if (plot.stage === 2 && !plot.regrowing) {
       return buildSprout(record.crop, leafColor, stemColor, gold)
     }
 
+    const showProduce = plot.stage === 3
     switch (kind) {
       case 'fruit':
-        return buildFruit(record.crop, leafColor, leafColor2, pickColor(FRUIT_COLORS, seed), gold)
+        return buildFruit(record.crop, leafColor, leafColor2, pickColor(FRUIT_COLORS, seed), gold, showProduce)
       case 'root':
         return buildRoot(record.crop, leafColor, pickColor(ROOT_COLORS, seed), gold)
       case 'flower':
-        return buildFlower(record.crop, leafColor, pickColor(FLOWER_COLORS, seed), gold)
+        return buildFlower(record.crop, leafColor, pickColor(FLOWER_COLORS, seed), gold, showProduce)
       case 'vine':
         return buildVine(
           record.crop,
@@ -857,6 +864,7 @@ export function createFarm(): Farm {
           leafColor2,
           pickColor(FRUIT_COLORS, seed, 3),
           gold,
+          showProduce,
         )
       default:
         return buildLeafy(record.crop, leafColor, leafColor2, gold)
@@ -1088,7 +1096,7 @@ export function createFarm(): Farm {
           continue
         }
 
-        const key = `${plant.id}|${plot.stage}|${plot.mutation}|${plant.group}|${plant.type}`
+        const key = `${plant.id}|${plot.stage}|${plot.regrowing}|${plot.mutation}|${plant.group}|${plant.type}`
         if (record.cropKey !== key) {
           const build = buildCrop(record, plot, plant)
           record.sway = build.sway
@@ -1096,11 +1104,13 @@ export function createFarm(): Farm {
           record.cropKey = key
         }
 
-        // ขยายตาม progress เฉพาะช่วงเมล็ด/ต้นกล้า (stage 3 ใช้ขนาดเต็ม)
+        // ช่วงกำลังโตใช้ความคืบหน้า ส่วนขนาดผลผลิตพร้อมเก็บอิงน้ำหนักจากเซิร์ฟเวอร์
         const growth = Math.min(1, Math.max(0, plot.progress / Math.max(0.001, plant.time)))
-        let scale = plot.mutation === 'giant' ? 1.55 : 1.18
-        if (plot.stage === 1) scale *= 0.72 + 0.16 * growth
-        else if (plot.stage === 2) scale *= 0.72 + 0.28 * growth
+        let scale = 0.85 + 0.33 * growth
+        if (plot.stage === 1) scale = 0.85 + 0.19 * growth
+        if (plot.stage === 3) {
+          scale = Math.min(2.3, 0.73 + 0.54 * Math.cbrt(plot.weightGrams / 1000))
+        }
         record.crop.scale.setScalar(scale)
 
         if (plot.stage === 3) {
@@ -1113,8 +1123,7 @@ export function createFarm(): Farm {
             record.markerPlantId = plant.id
             record.root.add(marker)
           }
-          const markerY = plot.mutation === 'giant' ? 1.85 : 1.32
-          record.marker.position.set(0, markerY, 0)
+          record.marker.position.set(0, record.crop.position.y + scale * 0.94 + 0.25, 0)
           record.marker.scale.setScalar(plot.mutation === 'giant' ? 0.44 : 0.36)
           record.markerWanted = true
           record.marker.visible = true

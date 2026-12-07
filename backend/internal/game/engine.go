@@ -331,7 +331,12 @@ func (e *Engine) advance(p *Player, dt float64) bool {
 		if plot.Stage == StageSprout && plot.Progress >= plant.Time {
 			plot.Stage = StageMature
 			plot.Watered = false
+			plot.Regrowing = false
 			plot.Mutation = rollMutation()
+			// สุ่มน้ำหนักทีละ 10 กรัมในช่วง 50–250% ของน้ำหนักอ้างอิง
+			base := plant.BaseWeightGrams
+			grams := base/2 + 10*rand.IntN(2*base/10+1)
+			plot.WeightGrams = weightWithMutation(grams, plot.Mutation)
 			if plot.Mutation != MutationNone {
 				p.Stats.Mutations++
 			}
@@ -648,31 +653,26 @@ func normalize(p *Player) {
 	for i := range p.Plots {
 		plot := &p.Plots[i]
 		plot.Index = i
+		plant, known := catalog.Get(plot.PlantID)
+		if plot.Stage <= StageEmpty || plot.Stage > StageMature || !known {
+			*plot = Plot{Index: i}
+			continue
+		}
 		if !finite(plot.Progress) || plot.Progress < 0 {
 			plot.Progress = 0
-		}
-		if plot.Stage < StageEmpty || plot.Stage > StageMature {
-			plot.Stage = StageEmpty
 		}
 		if plot.Mutation != MutationNone && plot.Mutation != MutationGolden && plot.Mutation != MutationGiant {
 			plot.Mutation = MutationNone
 		}
-		if plot.Stage == StageEmpty || plot.PlantID == "" {
-			plot.PlantID = ""
-			plot.Stage = StageEmpty
-			plot.Progress = 0
-			plot.Watered = false
-			plot.Mutation = MutationNone
-			plot.PlantedAt = 0
-			continue
+		plot.Regrowing = plot.Regrowing && plant.Regrows && plot.Stage == StageSprout
+		if plot.Regrowing {
+			plot.Progress = max(plot.Progress, plant.Time/2)
 		}
-		if _, ok := catalog.Get(plot.PlantID); !ok {
-			plot.PlantID = ""
-			plot.Stage = StageEmpty
-			plot.Progress = 0
-			plot.Watered = false
-			plot.Mutation = MutationNone
-			plot.PlantedAt = 0
+		if plot.Stage < StageMature {
+			plot.WeightGrams = 0
+		} else if plot.WeightGrams <= 0 {
+			// แปลงที่โตแล้วในเซฟเก่าจะมีน้ำหนักอ้างอิงโดยไม่สุ่มกลายพันธุ์ใหม่
+			plot.WeightGrams = weightWithMutation(plant.BaseWeightGrams, plot.Mutation)
 		}
 	}
 	if len(p.Quests) > QuestSlots {

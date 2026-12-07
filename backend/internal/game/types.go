@@ -56,13 +56,15 @@ const (
 
 // Plot คือแปลงปลูกหนึ่งช่อง
 type Plot struct {
-	Index     int     `json:"index"`
-	PlantID   string  `json:"plantId"`   // "" = ว่าง
-	Stage     int     `json:"stage"`     // 0 ว่าง, 1 เมล็ด, 2 ต้นกล้า, 3 โตเต็มที่
-	Progress  float64 `json:"progress"`  // วินาทีที่เติบโตแล้ว (นับเฉพาะตอนรดน้ำ)
-	Watered   bool    `json:"watered"`   // รดน้ำแล้วหรือยัง
-	Mutation  string  `json:"mutation"`  // "" | golden | giant
-	PlantedAt int64   `json:"plantedAt"` // unix วินาที
+	Index       int     `json:"index"`
+	PlantID     string  `json:"plantId"`     // "" = ว่าง
+	Stage       int     `json:"stage"`       // 0 ว่าง, 1 เมล็ด, 2 ต้นกล้า, 3 โตเต็มที่
+	Progress    float64 `json:"progress"`    // วินาทีที่เติบโตแล้ว (นับเฉพาะตอนรดน้ำ)
+	Watered     bool    `json:"watered"`     // รดน้ำแล้วหรือยัง
+	Mutation    string  `json:"mutation"`    // "" | golden | giant
+	PlantedAt   int64   `json:"plantedAt"`   // unix วินาที
+	WeightGrams int     `json:"weightGrams"` // น้ำหนักผลผลิตพร้อมเก็บของรอบนี้
+	Regrowing   bool    `json:"regrowing"`   // ต้นเดิมกำลังให้ผลผลิตรอบใหม่
 }
 
 // InventoryEntry คือพืชที่เก็บเกี่ยวแล้วหนึ่งชนิดในโกดัง

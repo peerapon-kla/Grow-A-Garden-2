@@ -88,6 +88,13 @@ func HarvestUnits(plant catalog.Plant, mutation string) int {
 	return units
 }
 
+func weightWithMutation(grams int, mutation string) int {
+	if mutation == MutationGiant {
+		return grams * 2
+	}
+	return grams
+}
+
 func mutationMultiplier(mutation string) float64 {
 	switch mutation {
 	case MutationGolden:

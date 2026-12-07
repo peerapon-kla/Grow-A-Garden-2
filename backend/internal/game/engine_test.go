@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 )
@@ -121,15 +122,89 @@ func TestPlantGrowAndHarvest(t *testing.T) {
 	p.Plots[0].Mutation = MutationNone
 
 	// เก็บเกี่ยว → เข้าโกดัง (autoSell ปิดเป็นค่าเริ่มต้น)
-	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
-	if p.Plots[0].PlantID != "" {
-		t.Fatalf("หลังเก็บเกี่ยวแปลงควรว่าง")
+	weight := p.Plots[0].WeightGrams
+	harvest := e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+	regrowing := harvest.State.Plots[0]
+	if regrowing.PlantID != "morning_glory" || regrowing.Stage != StageSprout || !regrowing.Regrowing || regrowing.Watered || regrowing.WeightGrams != 0 {
+		t.Fatalf("ผักบุ้งหลังตัดควรเหลือต้นเดิมรอรดน้ำ: %+v", regrowing)
+	}
+	if weight <= 0 || len(harvest.Events) == 0 || !strings.Contains(harvest.Events[0].Text, fmt.Sprintf("%.2f กก.", float64(weight)/1000)) {
+		t.Fatalf("ควรแจ้งน้ำหนักของผลผลิตที่เก็บเกี่ยว: %+v", harvest.Events)
 	}
 	if p.Inventory["morning_glory"] != 1 {
 		t.Fatalf("โกดังควรมี 1 หน่วย ได้ %d", p.Inventory["morning_glory"])
 	}
 	if p.Stats.Harvested != 1 {
 		t.Fatalf("สถิติเก็บเกี่ยว = %d, ต้องการ 1", p.Stats.Harvested)
+	}
+	e.Tick()
+	if p.Plots[0] != regrowing {
+		t.Fatalf("ต้นเดิมต้องรอน้ำก่อนโตอีกรอบ")
+	}
+	result = e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+	if len(result.Events) != 1 || result.Events[0].Kind != "error" || p.Stats.Harvested != 1 {
+		t.Fatalf("เก็บซ้ำก่อนผลผลิตรอบใหม่โตต้องไม่ได้ผลผลิต")
+	}
+	coinsBefore = p.Coins
+	e.Do(p.ID, Action{Type: "water", Plot: 0})
+	for range 3 {
+		e.Tick()
+	}
+	if plot := p.Plots[0]; plot.Stage != StageMature || plot.Regrowing || plot.WeightGrams <= 0 {
+		t.Fatalf("รดน้ำต้นเดิมหนึ่งครั้งแล้วควรได้ผลผลิตรอบใหม่: %+v", plot)
+	}
+	p.Plots[0].Mutation = MutationNone
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+	if p.Stats.Harvested != 2 || p.Stats.Planted != 1 || p.Coins != coinsBefore {
+		t.Fatalf("รอบสองควรเก็บจากต้นเดิมได้โดยไม่ต้องปลูกหรือจ่ายค่าเมล็ดซ้ำ")
+	}
+}
+
+func TestHarvestCarrotClearsPlot(t *testing.T) {
+	e, p := newTestEngine()
+	p.Level = 3
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "carrot"})
+	for range 2 {
+		e.Do(p.ID, Action{Type: "water", Plot: 0})
+		for range 5 {
+			e.Tick()
+		}
+	}
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+	if p.Plots[0] != (Plot{Index: 0}) || p.Stats.Harvested != 1 || p.Inventory["carrot"] == 0 {
+		t.Fatalf("แครอทควรให้ผลผลิตครั้งเดียวแล้วคืนแปลงว่าง: %+v", p.Plots[0])
+	}
+}
+
+func TestPumpkinRegrowthAfterReload(t *testing.T) {
+	e, p := newTestEngine()
+	p.Level = 6
+	p.Coins = 500
+	e.Do(p.ID, Action{Type: "buy_equipment", Equipment: "sprinkler"})
+	e.Do(p.ID, Action{Type: "place_sprinkler", X: -7.9, Z: -2.4})
+	e.Do(p.ID, Action{Type: "plant", Plot: 0, PlantID: "pumpkin"})
+	for range 15 {
+		e.Tick()
+	}
+	if plot := p.Plots[0]; plot.Stage != StageMature || plot.WeightGrams < 3000 || plot.WeightGrams > 30000 {
+		t.Fatalf("ฟักทองที่โตแล้วควรหนัก 3–30 กก.: %+v", plot)
+	}
+	e.Do(p.ID, Action{Type: "harvest", Plot: 0})
+
+	// จำลองเซฟที่เพิ่งบันทึกและเปิดเกมใหม่ สปริงเกอร์ต้องรดต้นเดิมต่อได้ตอนออฟไลน์
+	p.UpdatedAt = time.Now().Add(-10 * time.Second).Unix()
+	var saved Player
+	if err := json.Unmarshal(e.Flush()[0].Raw, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !saved.Plots[0].Regrowing {
+		t.Fatalf("เซฟต้องเก็บสถานะต้นเดิมที่กำลังโตอีกรอบ")
+	}
+	reloaded := New([]*Player{&saved})
+	state, _ := reloaded.Snapshot(p.ID)
+	if plot := state.Plots[0]; plot.Stage != StageMature || plot.Regrowing || plot.WeightGrams < 3000 || len(state.Sprinklers) != 1 {
+		t.Fatalf("สปริงเกอร์ควรช่วยให้ฟักทองรอบใหม่โตตอนออฟไลน์: %+v", plot)
 	}
 }
 
@@ -143,6 +218,9 @@ func TestRetiredSeedSaveCompatibility(t *testing.T) {
 	saved.Orders[0] = Order{ID: "ord-old", PlantID: plantID, Units: 1, RewardCoins: 20, ExpiresAt: now.Unix() + OrderTTL}
 	e := New([]*Player{saved})
 	e.now = func() time.Time { return now }
+	if saved.Plots[0].WeightGrams <= 0 || saved.Plots[0].Regrowing {
+		t.Fatalf("แปลงที่โตแล้วในเซฟเดิมควรได้รับน้ำหนักพร้อมเก็บ")
+	}
 
 	result := e.Do(testPlayerID, Action{Type: "plant", Plot: 1, PlantID: plantID})
 	if result.State.Plots[1].PlantID != "" || result.State.Coins != StartCoins || len(result.Events) != 1 || result.Events[0].Kind != "error" {
