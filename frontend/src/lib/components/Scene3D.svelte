@@ -510,6 +510,15 @@
     <div class="joystick-knob" bind:this={joystickKnob}></div>
   </div>
 
+  {#if controlsReady}
+    <button
+      type="button"
+      class="jump-button"
+      disabled={!active}
+      onclick={() => controlsRef?.jump()}
+    >กระโดด</button>
+  {/if}
+
   {#if prompt}
     <div
       class="plot-prompt"
@@ -669,6 +678,30 @@
     border-radius: 50%;
     border: 1.5px dashed rgba(255, 255, 255, 0.45);
     pointer-events: none;
+  }
+
+  .jump-button {
+    position: absolute;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(116px, calc(env(safe-area-inset-bottom) + 110px));
+    z-index: 8;
+    display: none;
+    min-height: 48px;
+    padding: 0 14px;
+    border: 2px solid rgba(255, 255, 255, 0.7);
+    border-radius: 999px;
+    background: var(--green-800);
+    box-shadow: var(--shadow-sm);
+    color: #fff;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 800;
+    touch-action: manipulation;
+    user-select: none;
+  }
+
+  .jump-button:active {
+    background: var(--green-700);
   }
 
   .joystick-knob {
@@ -896,7 +929,8 @@
   }
 
   @media (pointer: coarse), (max-width: 640px) {
-    .joystick {
+    .joystick,
+    .jump-button {
       display: block;
     }
   }

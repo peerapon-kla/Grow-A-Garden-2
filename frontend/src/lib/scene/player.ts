@@ -163,10 +163,10 @@ export function createPlayer(): PlayerAvatar {
   can.visible = false
   rightArm.add(can)
 
-  // เปิดเงาให้ทุก mesh ของตัวละคร
+  // ให้ตัวละครและบัวรดน้ำทอดเงาลงพื้น
   group.traverse((object) => {
     const mesh = object as THREE.Mesh
-    if (mesh.isMesh) {
+      if (mesh.isMesh && mesh !== blob) {
       mesh.castShadow = true
       mesh.receiveShadow = false
     }
@@ -200,13 +200,20 @@ export function createPlayer(): PlayerAvatar {
       leftArm.rotation.z = 0.05
       rightArm.rotation.z = -0.05
 
+      if (group.position.y > 0) {
+        leftLeg.rotation.x = -0.36
+        rightLeg.rotation.x = 0.13
+        leftArm.rotation.x = -0.35
+        rightArm.rotation.x = -0.19
+      }
+
       const bob = Math.abs(Math.sin(walkPhase)) * 0.035 * walkBlend
       const breath = Math.sin(idleTime * 1.8) * 0.008 * (1 - walkBlend)
       bodyRoot.position.y = bob + breath
       bodyRoot.rotation.z = Math.sin(walkPhase) * 0.015 * walkBlend
 
-      // เงาใต้ตัวไม่ควรลอยตามการ bob
-      blob.position.y = 0.025
+      // ให้เงาอยู่บนพื้นขณะกระโดด
+      blob.position.y = 0.025 - group.position.y
     },
     setHoldingCan(value) {
       holdingCan = value

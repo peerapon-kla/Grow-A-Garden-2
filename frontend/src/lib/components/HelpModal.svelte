@@ -105,6 +105,10 @@
             <span>เดินหน้า/ซ้าย/ถอย/ขวา (ใช้ปุ่มลูกศรก็ได้)</span>
           </div>
           <div class="control-row">
+            <span class="keys"><kbd>แป้นเว้นวรรค</kbd></span>
+            <span>กระโดด (บนมือถือแตะปุ่มกระโดด)</span>
+          </div>
+          <div class="control-row">
             <span class="keys"><kbd>ลากเมาส์</kbd></span>
             <span>หมุนกล้องรอบตัวละคร</span>
           </div>

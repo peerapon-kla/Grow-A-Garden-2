@@ -98,7 +98,7 @@ export const FENCE = {
 /** ช่องประตูทางเข้าด้านทิศใต้ของรั้ว */
 export const GATE = {
   halfWidth: 1.8,
-  postHeight: 2.6,
+  postHeight: 3.65,
 }
 
 /** ลานตลาดอยู่ทางทิศใต้ของสวน (แกน Z บวก = ใต้) */

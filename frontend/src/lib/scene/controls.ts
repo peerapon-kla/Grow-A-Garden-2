@@ -1,5 +1,6 @@
 // จัดการ input + กล้อง third-person แบบ orbit รอบตัวละคร
 // - WASD / ลูกศร เดินสัมพัทธ์กับกล้อง
+// - แป้นเว้นวรรคหรือปุ่มบนจอสำหรับกระโดด
 // - ลากเมาส์/นิ้วเพื่อหมุนกล้อง, wheel เพื่อซูม
 // - joystick มือถือ (pointer/touch) สำหรับเดิน
 
@@ -20,6 +21,7 @@ export interface ControlsOptions {
 
 export interface Controls {
   update(dt: number): void
+  jump(): void
   setEnabled(enabled: boolean): void
   isEnabled(): boolean
   /** ทิศทางเดินล่าสุดในพิกัดโลก (เช่น ใช้ตอนเลือกเครื่องมือ/แสดงท่าทาง) */
@@ -45,6 +47,8 @@ const MAX_DISTANCE = 15
 const LOOK_SPEED = 0.005
 const ZOOM_SPEED = 0.0014
 const JOYSTICK_RADIUS = 36
+const JUMP_SPEED = 4.4
+const GRAVITY = 16
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value
@@ -85,6 +89,8 @@ export function createControls(options: ControlsOptions): Controls {
   let lastPointerY = 0
   let moveX = 0
   let moveZ = 0
+  let verticalSpeed = 0
+  let pointerNavigation = false
 
   const keys = new Set<string>()
   const cameraTarget = new THREE.Vector3(
@@ -140,10 +146,29 @@ export function createControls(options: ControlsOptions): Controls {
     dragPointer = -1
   }
 
+  function jump(): void {
+    if (enabled && verticalSpeed === 0 && avatar.group.position.y === 0) {
+      verticalSpeed = JUMP_SPEED
+    }
+  }
+
+  function onWindowPointerDown(): void {
+    pointerNavigation = true
+  }
+
   function onKeyDown(event: KeyboardEvent): void {
+    if (event.code === 'Tab') pointerNavigation = false
     if (!enabled) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     if (isTypingTarget(event.target)) return
+    if (event.code === 'Space') {
+      const target = event.target
+      // ให้แป้นเว้นวรรคกดปุ่มที่กำลังเลือกด้วยคีย์บอร์ดได้ตามปกติ
+      if (!pointerNavigation && target instanceof HTMLElement && target.matches(':focus-visible')) return
+      event.preventDefault()
+      if (!event.repeat) jump()
+      return
+    }
     if (!MOVE_CODES.has(event.code)) return
     keys.add(event.code)
     event.preventDefault()
@@ -255,6 +280,7 @@ export function createControls(options: ControlsOptions): Controls {
   window.addEventListener('keydown', onKeyDown)
   window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', onWindowBlur)
+  window.addEventListener('pointerdown', onWindowPointerDown, true)
   domElement.addEventListener('pointerdown', onPointerDown)
   domElement.addEventListener('pointermove', onPointerMove)
   domElement.addEventListener('pointerup', endDrag)
@@ -331,16 +357,23 @@ export function createControls(options: ControlsOptions): Controls {
         targetHeading = Math.atan2(moveX, moveZ)
       }
 
+      if (verticalSpeed !== 0 || avatarPosition.y > 0) {
+        avatarPosition.y = Math.max(0, avatarPosition.y + (verticalSpeed - 0.5 * GRAVITY * dt) * dt)
+        verticalSpeed = avatarPosition.y > 0 ? verticalSpeed - GRAVITY * dt : 0
+      }
+
       // หันตัวละครไปทางเดินแบบนุ่มนวล
       const turn = shortestAngle(avatar.group.rotation.y, targetHeading)
       avatar.group.rotation.y += turn * (1 - Math.exp(-dt * 14))
 
       avatar.update(dt, enabled ? magnitude * PLAYER_SPEED : 0)
 
-      desiredTarget.set(avatarPosition.x, 1.3, avatarPosition.z)
+      desiredTarget.set(avatarPosition.x, 1.3 + avatarPosition.y * 0.5, avatarPosition.z)
       cameraTarget.lerp(desiredTarget, 1 - Math.exp(-dt * 10))
       applyCamera()
     },
+
+    jump,
 
     setEnabled(value) {
       if (enabled === value) return
@@ -362,6 +395,7 @@ export function createControls(options: ControlsOptions): Controls {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', onWindowBlur)
+      window.removeEventListener('pointerdown', onWindowPointerDown, true)
       domElement.removeEventListener('pointerdown', onPointerDown)
       domElement.removeEventListener('pointermove', onPointerMove)
       domElement.removeEventListener('pointerup', endDrag)
