@@ -60,7 +60,7 @@
 
   function pickSeed(plant: Plant) {
     game.closeStation()
-    game.toast('success', `เลือก ${plant.name} แล้ว — เดินไปปลูกที่สวน`, plant.emoji)
+    game.toast('success', `เลือก ${plant.name} แล้ว — เดินไปปลูกที่สวน`, '🌱', plant.id)
   }
 
   onMount(() => {

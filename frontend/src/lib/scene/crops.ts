@@ -5,6 +5,7 @@
 // - geometry/material/texture ทั้งหมดแชร์กันในฟาร์มและถูก dispose ตอน unmount
 
 import * as THREE from 'three'
+import { plantIconUrl } from '../plantIcons'
 import type { FarmLayout, GameState, Plant, Plot } from '../types'
 import { farmPlotCenter, resolveFarmLayout } from './layout'
 
@@ -102,7 +103,7 @@ interface PlotRecord {
   crop: THREE.Group
   cropKey: string
   marker: THREE.Sprite | null
-  markerEmoji: string
+  markerPlantId: string
   /** true = ควรแสดง sprite (ยังต้องผ่านการตัดระยะไกลอีกชั้น) */
   markerWanted: boolean
   droplets: THREE.Group
@@ -158,12 +159,7 @@ function makeEmojiTexture(emoji: string): THREE.CanvasTexture {
     context.font = '92px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'
     context.fillText(emoji, size / 2, size / 2 + 4)
   }
-  const texture = new THREE.CanvasTexture(canvas)
-  texture.colorSpace = THREE.SRGBColorSpace
-  texture.minFilter = THREE.LinearFilter
-  texture.magFilter = THREE.LinearFilter
-  texture.generateMipmaps = false
-  return texture
+  return new THREE.CanvasTexture(canvas)
 }
 
 function sameBeds(a: FarmLayout, b: FarmLayout): boolean {
@@ -276,22 +272,22 @@ export function createFarm(): Farm {
     }),
   )
 
-  const emojiTextures = new Map<string, THREE.CanvasTexture>()
-  const emojiMaterials = new Map<string, THREE.SpriteMaterial>()
+  const plantIconLoader = new THREE.TextureLoader()
+  const markerMaterials = new Map<string, THREE.SpriteMaterial>()
 
-  function emojiMaterial(emoji: string): THREE.SpriteMaterial {
-    const cached = emojiMaterials.get(emoji)
+  function markerMaterial(plant: Plant): THREE.SpriteMaterial {
+    const cached = markerMaterials.get(plant.id)
     if (cached) return cached
-    let texture = emojiTextures.get(emoji)
-    if (!texture) {
-      texture = makeEmojiTexture(emoji)
-      emojiTextures.set(emoji, texture)
-      textures.add(texture)
-    }
+    const url = plantIconUrl(plant.id)
+    const texture = url ? plantIconLoader.load(url) : makeEmojiTexture(plant.emoji)
+    texture.colorSpace = THREE.SRGBColorSpace
+    texture.minFilter = THREE.LinearFilter
+    texture.generateMipmaps = false
+    textures.add(texture)
     const material = ownMaterial(
-      new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }),
+      new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
     )
-    emojiMaterials.set(emoji, material)
+    markerMaterials.set(plant.id, material)
     return material
   }
 
@@ -387,7 +383,7 @@ export function createFarm(): Farm {
       crop,
       cropKey: '',
       marker: null,
-      markerEmoji: '',
+      markerPlantId: '',
       markerWanted: false,
       droplets,
       sway: [],
@@ -1108,13 +1104,13 @@ export function createFarm(): Farm {
         record.crop.scale.setScalar(scale)
 
         if (plot.stage === 3) {
-          if (!record.marker || record.markerEmoji !== plant.emoji) {
+          if (!record.marker || record.markerPlantId !== plant.id) {
             if (record.marker) record.marker.removeFromParent()
-            const marker = new THREE.Sprite(emojiMaterial(plant.emoji))
+            const marker = new THREE.Sprite(markerMaterial(plant))
             marker.scale.set(0.6, 0.6, 1)
             marker.renderOrder = 3
             record.marker = marker
-            record.markerEmoji = plant.emoji
+            record.markerPlantId = plant.id
             record.root.add(marker)
           }
           const markerY = plot.mutation === 'giant' ? 1.85 : 1.32
@@ -1262,8 +1258,7 @@ export function createFarm(): Farm {
       materials.clear()
       geometries.clear()
       matteCache.clear()
-      emojiTextures.clear()
-      emojiMaterials.clear()
+      markerMaterials.clear()
     },
   }
 

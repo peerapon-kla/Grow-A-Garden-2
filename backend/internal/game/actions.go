@@ -94,7 +94,10 @@ func (e *Engine) doPlant(p *Player, a Action, events *[]Event) {
 	p.Stats.Planted++
 	bumpQuest(p, QuestPlant, 1)
 
-	success(events, fmt.Sprintf("ปลูก %s แล้ว -%d 💰", plant.Name, price), plant.Emoji)
+	*events = append(*events, Event{
+		Kind: "success", Text: fmt.Sprintf("ปลูก %s แล้ว -%d 💰", plant.Name, price),
+		Icon: "🌱", PlantID: plant.ID,
+	})
 }
 
 func (e *Engine) doWater(p *Player, a Action, events *[]Event) {
@@ -585,7 +588,10 @@ func (e *Engine) addXP(p *Player, amount int, events *[]Event) {
 		level(events, fmt.Sprintf("เลเวลอัป! ตอนนี้เลเวล %d", p.Level))
 		for _, plant := range catalog.Plants {
 			if !plant.Retired && plant.UnlockLevel == p.Level {
-				info(events, fmt.Sprintf("ปลดล็อกเมล็ดพันธุ์ %s %s", plant.Name, plant.Emoji), "🔓")
+				*events = append(*events, Event{
+					Kind: "info", Text: fmt.Sprintf("ปลดล็อกเมล็ดพันธุ์ %s", plant.Name),
+					Icon: "🔓", PlantID: plant.ID,
+				})
 			}
 		}
 	}

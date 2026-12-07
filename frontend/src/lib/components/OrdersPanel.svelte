@@ -1,6 +1,7 @@
 <script lang="ts">
   import { game } from '../game.svelte'
   import { formatDuration, formatNumber, percent } from '../format'
+  import PlantIcon from './PlantIcon.svelte'
 
   const state = $derived(game.state)
   const ttl = $derived(game.config?.orderTTL ?? 180)
@@ -37,7 +38,8 @@
             <div class="order-who">
               <span class="customer-name">{order.customerName}</span>
               <span class="want">
-                ต้องการ {plant?.emoji} <strong>{plant?.name}</strong> × {order.units} หน่วย
+                ต้องการ {#if plant}<PlantIcon plantId={plant.id} size={18} /> <strong>{plant.name}</strong>{/if}
+                × {order.units} หน่วย
               </span>
             </div>
             <div class="reward">

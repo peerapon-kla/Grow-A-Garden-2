@@ -24,6 +24,7 @@
   import { SPAWN_POINT } from '../scene/layout'
   import type { StationId } from '../stationMeta'
   import { game } from '../game.svelte'
+  import PlantIcon from './PlantIcon.svelte'
 
   interface Props {
     /** false = หยุดรับ input (เช่นตอนเปิด modal/แผงควบคุม) */
@@ -517,7 +518,13 @@
       role="status"
       aria-live="polite"
     >
-      <span class="prompt-icon" aria-hidden="true">{prompt.icon}</span>
+      <span class="prompt-icon" aria-hidden="true">
+        {#if prompt.plantId}
+          <PlantIcon plantId={prompt.plantId} size={27} />
+        {:else}
+          {prompt.icon}
+        {/if}
+      </span>
       <span class="prompt-text">
         <strong class="prompt-title">{prompt.title}</strong>
         {#if prompt.detail}

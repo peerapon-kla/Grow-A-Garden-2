@@ -29,6 +29,7 @@ export type PromptKind = 'plot' | 'station' | 'sprinkler'
 export interface ScenePrompt {
   kind: PromptKind
   icon: string
+  plantId?: string
   title: string
   detail: string
   tone: 'action' | 'warn' | 'idle'
@@ -461,7 +462,8 @@ index: info.index,
     return {
 kind: 'plot',
 index: info.index,
-      icon: seed.emoji,
+      icon: '🌱',
+      plantId: seed.id,
       title: `ปลูก ${seed.name}`,
       detail: coarsePointer ? 'แตะแปลงเพื่อปลูก' : 'กด E เพื่อปลูกในแปลงนี้',
       tone: 'action',
@@ -472,7 +474,7 @@ index: info.index,
 
   function emitPrompt(next: ScenePrompt | null): void {
     const signature = next
-      ? `${next.kind}|${next.index ?? ''}|${next.stationId ?? ''}|${next.sprinklerId ?? ''}|${next.title}|${next.detail}|${next.tone}|${next.showKey}|${next.actionable}`
+      ? `${next.kind}|${next.index ?? ''}|${next.stationId ?? ''}|${next.sprinklerId ?? ''}|${next.plantId ?? ''}|${next.title}|${next.detail}|${next.tone}|${next.showKey}|${next.actionable}`
       : ''
     if (signature === lastPromptSignature) return
     lastPromptSignature = signature

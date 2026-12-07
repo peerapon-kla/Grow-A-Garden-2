@@ -2,6 +2,7 @@
   import { game } from '../game.svelte'
   import { formatNumber, marketTrend, rarityLabel } from '../format'
   import type { Plant } from '../types'
+  import PlantIcon from './PlantIcon.svelte'
 
   interface Props {
     /** เรียกเมื่อผู้เล่นเลือกเมล็ดสำเร็จ (ใช้โดยแผงร้านในตลาด) */
@@ -106,10 +107,15 @@
         aria-label={`${plant.name} ราคา ${price} เหรียญ${locked ? ' ยังไม่ปลดล็อก' : ''}`}
       >
         <div class="card-head">
-          <span class="plant-emoji">{plant.emoji}</span>
-          <span class="trend {trend.direction}" title={`ราคาตลาด ${trend.label}`}>
-            {trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '▬'}
-            <span class="trend-label">{trend.label}</span>
+          <span class="plant-icon"><PlantIcon plantId={plant.id} size={40} /></span>
+          <span class="card-status">
+            {#if locked}
+              <span class="lock-pill">🔒 เลเวล {plant.unlockLevel}</span>
+            {/if}
+            <span class="trend {trend.direction}" title={`ราคาตลาด ${trend.label}`}>
+              {trend.direction === 'up' ? '▲' : trend.direction === 'down' ? '▼' : '▬'}
+              <span class="trend-label">{trend.label}</span>
+            </span>
           </span>
         </div>
 
@@ -130,11 +136,6 @@
           <span class="sell">+{formatNumber(game.harvestValue(plant))}</span>
         </div>
 
-        {#if locked}
-          <span class="lock-flag">
-            <span class="lock-pill">🔒 เลเวล {plant.unlockLevel}</span>
-          </span>
-        {/if}
       </button>
     {:else}
       <div class="empty-state">
@@ -293,7 +294,6 @@
   .plant-card.locked {
     background: #f4f5f0;
     border-style: dashed;
-    opacity: 0.82;
   }
 
   .plant-card.poor .price-row .buy {
@@ -308,10 +308,18 @@
     gap: 4px;
   }
 
-  .plant-emoji {
+  .plant-icon {
+    flex-shrink: 0;
     font-size: 1.6rem;
     line-height: 1;
     filter: drop-shadow(1px 2px 2px rgba(0, 0, 0, 0.16));
+  }
+
+  .card-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
   }
 
   .trend {
@@ -408,27 +416,15 @@
     color: #15803d;
   }
 
-  .lock-flag {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    background: rgba(244, 246, 238, 0.82);
-    border-radius: 12px;
-  }
-
   .lock-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    padding: 3px 9px;
+    padding: 1px 5px;
     border-radius: 999px;
     background: #fff;
-    border: 1.5px solid var(--line);
-    box-shadow: var(--shadow-sm);
-    font-size: 0.72rem;
+    border: 1px solid var(--line);
+    font-size: 0.62rem;
     font-weight: 700;
     color: #475569;
+    white-space: nowrap;
   }
 
   .selected-bar {

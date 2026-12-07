@@ -1,6 +1,7 @@
 <script lang="ts">
   import { game } from '../game.svelte'
   import { formatNumber } from '../format'
+  import PlantIcon from './PlantIcon.svelte'
 
   const state = $derived(game.state)
   const seed = $derived(game.selectedSeed)
@@ -23,7 +24,7 @@
       game.toast('info', 'เดินไปที่ร้านเมล็ดพันธุ์ในตลาดเพื่อเลือกเมล็ด', '🛒')
       return
     }
-    game.toast('info', `กำลังเลือก ${seed.name} — เดินไปที่แปลงว่างเพื่อปลูก`, seed.emoji)
+    game.toast('info', `กำลังเลือก ${seed.name} — เดินไปที่แปลงว่างเพื่อปลูก`, '🌱', seed.id)
   }
 
   function sprinklerSlot() {
@@ -82,7 +83,7 @@
       onclick={seedSlot}
     >
       {#if seed}
-        <span class="slot-emoji">{seed.emoji}</span>
+        <PlantIcon plantId={seed.id} size={26} />
         <span class="seed-info">
           <span class="seed-name">{seed.name}</span>
           <span class="seed-meta tabular">

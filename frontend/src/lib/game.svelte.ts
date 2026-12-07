@@ -22,6 +22,7 @@ export interface Toast {
   kind: EventKind
   text: string
   icon: string
+  plantId?: string
 }
 
 let toastSeq = 0
@@ -319,13 +320,13 @@ class GameStore {
   // --- toasts ---
   pushEvents(events: GameEvent[]): void {
     events.forEach((event, index) => {
-      window.setTimeout(() => this.toast(event.kind, event.text, event.icon), index * 160)
+      window.setTimeout(() => this.toast(event.kind, event.text, event.icon, event.plantId), index * 160)
     })
   }
 
-  toast(kind: EventKind, text: string, icon = '🌱'): void {
+  toast(kind: EventKind, text: string, icon = '🌱', plantId?: string): void {
     const id = ++toastSeq
-    this.toasts = [...this.toasts, { id, kind, text, icon }].slice(-5)
+    this.toasts = [...this.toasts, { id, kind, text, icon, plantId }].slice(-5)
     window.setTimeout(() => {
       this.toasts = this.toasts.filter((toast) => toast.id !== id)
     }, 2800)

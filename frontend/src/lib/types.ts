@@ -176,6 +176,7 @@ export interface GameEvent {
   kind: EventKind
   text: string
   icon: string
+  plantId?: string
 }
 
 export interface ActionResult {

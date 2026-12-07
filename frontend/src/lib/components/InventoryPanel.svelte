@@ -1,6 +1,7 @@
 <script lang="ts">
   import { game } from '../game.svelte'
   import { formatNumber } from '../format'
+  import PlantIcon from './PlantIcon.svelte'
 
   const state = $derived(game.state)
   const totalUnits = $derived(
@@ -68,7 +69,7 @@
         {#if plant}
           {@const unit = game.unitValue(plant)}
           <div class="list-card">
-            <span class="list-emoji">{plant.emoji}</span>
+            <span class="list-emoji"><PlantIcon plantId={plant.id} size={30} /></span>
             <div class="list-main">
               <div class="list-title">
                 {plant.name}

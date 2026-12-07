@@ -204,9 +204,10 @@ type State struct {
 
 // Event คือข้อความแจ้งผลที่ส่งกลับไปแสดงเป็น toast ฝั่ง client
 type Event struct {
-	Kind string `json:"kind"` // success | error | info | reward | level
-	Text string `json:"text"`
-	Icon string `json:"icon"`
+	Kind    string `json:"kind"` // success | error | info | reward | level
+	Text    string `json:"text"`
+	Icon    string `json:"icon"`
+	PlantID string `json:"plantId,omitempty"`
 }
 
 // Result คือผลลัพธ์ของการกระทำหนึ่งครั้ง
